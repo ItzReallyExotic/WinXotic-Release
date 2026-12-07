@@ -67,11 +67,7 @@ namespace GHelper
             InitTheme(true);
 
             gpuControl = new GPUModeControl(this);
-            // The upstream updater installs G-Helper binaries. WinXotic packages are downloaded from its own releases.
-            updateControl = new AutoUpdateControl(this)
-            {
-                versionUrl = "https://github.com/ItzReallyExotic/WinXotic/releases"
-            };
+            updateControl = new AutoUpdateControl(this);
             matrixControl = new AniMatrixControl(this);
             allyControl = new AllyControl(this);
 

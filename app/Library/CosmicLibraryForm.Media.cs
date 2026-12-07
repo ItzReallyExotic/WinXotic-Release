@@ -13,8 +13,15 @@ internal sealed partial class CosmicLibraryForm
         ShowImageMargin = false
     };
 
-    private static void AddOption(ContextMenuStrip menu, string label, Action command) =>
-        menu.Items.Add(label, null, (_, _) => command());
+    private void AddOption(ContextMenuStrip menu, string label, Action command) =>
+        menu.Items.Add(label, null, (_, _) =>
+        {
+            menu.Close();
+            BeginInvoke(() =>
+            {
+                if (!closing && !IsDisposed) command();
+            });
+        });
 
     private ContextMenuStrip MediaMenu()
     {
@@ -112,7 +119,8 @@ internal sealed partial class CosmicLibraryForm
         });
         preview.Enabled = false;
         results.SelectedIndexChanged += (_, _) => preview.Enabled = use.Enabled = results.SelectedIndex >= 0;
-        buttons.Controls.AddRange([use, preview, Button("Search web", () => OpenTrailerSearch(game))]);
+        buttons.Controls.AddRange([use, preview, Button("Search web", () => OpenTrailerSearch(game)),
+            new RButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel }]);
         dialog.Controls.Add(results);
         dialog.Controls.Add(message);
         dialog.Controls.Add(buttons);
@@ -148,10 +156,13 @@ internal sealed partial class CosmicLibraryForm
         var download = new RButton { Text = "Queue download", AutoSize = true, DialogResult = DialogResult.OK };
         buttons.Controls.Add(download);
         if (replace) buttons.Controls.Add(Button("Choose a local video", () => dialog.DialogResult = DialogResult.Retry));
+        var cancel = new RButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        buttons.Controls.Add(cancel);
         dialog.Controls.Add(url);
         dialog.Controls.Add(note);
         dialog.Controls.Add(buttons);
         dialog.AcceptButton = download;
+        dialog.CancelButton = cancel;
         var result = dialog.ShowDialog(this);
         if (result == DialogResult.Retry) { _ = ImportVideoAsync(game); return; }
         if (result != DialogResult.OK) return;
@@ -166,7 +177,7 @@ internal sealed partial class CosmicLibraryForm
     private async Task ImportVideoAsync(LibraryGame game)
     {
         using var picker = new OpenFileDialog { Filter = "Video (*.mp4;*.m4v;*.wmv)|*.mp4;*.m4v;*.wmv", CheckFileExists = true };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (LibraryDialog.ShowPicker(this, picker) != DialogResult.OK) return;
         media.Cancel(game.Path);
         var token = libraryLifetime.Token;
         try
@@ -210,7 +221,7 @@ internal sealed partial class CosmicLibraryForm
             var unused = files.Where(file => !retained.Contains(file.FullName)).ToArray();
             string summary = $"{files.Sum(file => file.Length) / 1048576d:N1} MB used in {TrailerDownload.Root}.";
             if (unused.Length == 0) { status.Text = summary; return; }
-            if (MessageBox.Show(this, summary + $"\n\nClear {unused.Length} unused trailer files?", "Media storage",
+            if (LibraryDialog.ShowMessage(this, summary + $"\n\nClear {unused.Length} unused trailer files?", "Media storage",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (media.Busy) { status.Text = "Pause media downloads before clearing unused cache."; return; }
             await Task.Run(() =>

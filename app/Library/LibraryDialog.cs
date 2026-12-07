@@ -1,4 +1,5 @@
 using GHelper.UI;
+using System.Runtime.InteropServices;
 
 namespace GHelper.Library;
 
@@ -10,6 +11,7 @@ internal class LibraryDialog : RForm
     internal LibraryDialog()
     {
         ShowInTaskbar = false;
+        TopMost = true;
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
@@ -32,10 +34,127 @@ internal class LibraryDialog : RForm
         var area = Screen.FromControl(Owner ?? this).WorkingArea;
         Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        BringToFront();
+        Activate();
         lastInput = LibraryGamepad.Read();
         controller.Start();
         base.OnShown(e);
     }
+
+    internal static DialogResult ShowPicker(Form owner, CommonDialog picker) =>
+        WithPinnedOwner(owner, () => picker.ShowDialog(owner));
+
+    internal static DialogResult ShowMessage(Form owner, string message, string title,
+        MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.None,
+        MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1) =>
+        WithPinnedOwner(owner, () => MessageBox.Show(owner, message, title, buttons, icon, defaultButton));
+
+    private static DialogResult WithPinnedOwner(Form owner, Func<DialogResult> show)
+    {
+        if (owner.IsDisposed || owner.Disposing) return DialogResult.Cancel;
+        nint ownerHandle = owner.Handle;
+        bool wasTopMost = owner.TopMost;
+        nint lastPopup = 0;
+        ushort previousButtons = LibraryGamepad.Read();
+        using var nativePopup = new System.Windows.Forms.Timer { Interval = 80 };
+        nativePopup.Tick += (_, _) =>
+        {
+            if (owner.IsDisposed || owner.Disposing) return;
+            nint popup = FindOwnedPopup(ownerHandle);
+            ushort buttons = LibraryGamepad.Read();
+            bool backPressed = (buttons & ~previousButtons & 0x2000) != 0;
+            previousButtons = buttons;
+            if (popup == 0 || popup == ownerHandle || !IsWindowVisible(popup)) return;
+            PlaceNativePopup(owner, popup, popup != lastPopup);
+            lastPopup = popup;
+            if (backPressed && GetForegroundWindow() == popup) PostMessage(popup, 0x0010, 0, 0);
+        };
+        try
+        {
+            owner.TopMost = true;
+            owner.BringToFront();
+            owner.Activate();
+            nativePopup.Start();
+            return show();
+        }
+        finally
+        {
+            if (!owner.IsDisposed && !owner.Disposing)
+            {
+                owner.TopMost = wasTopMost;
+                if (owner.Visible) owner.Activate();
+            }
+        }
+    }
+
+    private static nint FindOwnedPopup(nint owner)
+    {
+        nint active = GetLastActivePopup(owner);
+        if (active != owner && IsWindowVisible(active)) return active;
+        nint result = 0;
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window) || GetWindow(window, 4) != owner) return true;
+            result = window;
+            return false;
+        }, 0);
+        return result;
+    }
+
+    private static void PlaceNativePopup(Form owner, nint popup, bool newlyOpened)
+    {
+        if (!GetWindowRect(popup, out var rect)) return;
+        var bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        var area = Screen.FromControl(owner).WorkingArea;
+        const uint noActivate = 0x0010;
+        if (area.Contains(bounds))
+        {
+            const uint keepPositionAndSize = 0x0001 | 0x0002;
+            if (newlyOpened) SetWindowPos(popup, -1, 0, 0, 0, 0, noActivate | keepPositionAndSize);
+            return;
+        }
+        int width = Math.Min(bounds.Width, area.Width);
+        int height = Math.Min(bounds.Height, area.Height);
+        SetWindowPos(popup, -1, area.Left + (area.Width - width) / 2,
+            area.Top + (area.Height - height) / 2, width, height, noActivate);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetLastActivePopup(nint window);
+
+    private delegate bool WindowCallback(nint window, nint parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(WindowCallback callback, nint parameter);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
 
     private void Back()
     {

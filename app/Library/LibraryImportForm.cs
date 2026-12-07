@@ -51,7 +51,7 @@ internal sealed class LibraryImportForm : LibraryDialog
     {
         if (busy) return;
         using var folder = new FolderBrowserDialog { Description = "Select a game folder to scan recursively" };
-        if (folder.ShowDialog(this) == DialogResult.OK)
+        if (LibraryDialog.ShowPicker(this, folder) == DialogResult.OK)
             await ScanAsync(token => LibraryImport.ScanExecutables(folder.SelectedPath, token));
     }
 
@@ -61,7 +61,7 @@ internal sealed class LibraryImportForm : LibraryDialog
     {
         if (busy) return;
         using var file = new OpenFileDialog { Filter = "Playnite JSON export (*.json)|*.json", CheckFileExists = true };
-        if (file.ShowDialog(this) == DialogResult.OK)
+        if (LibraryDialog.ShowPicker(this, file) == DialogResult.OK)
             await ScanAsync(token => LibraryImport.ReadPlayniteExport(file.FileName, token));
     }
 
@@ -138,7 +138,7 @@ internal sealed class LibraryImportForm : LibraryDialog
                 Button("Choose ROM folder", () =>
                 {
                     using var folder = new FolderBrowserDialog();
-                    if (folder.ShowDialog(this) == DialogResult.OK) fields[6].Text = folder.SelectedPath;
+                    if (LibraryDialog.ShowPicker(this, folder) == DialogResult.OK) fields[6].Text = folder.SelectedPath;
                     return Task.CompletedTask;
                 }), Button("Save and scan", () => { Accept(); return Task.CompletedTask; })]);
             Controls.Add(grid);
@@ -148,7 +148,7 @@ internal sealed class LibraryImportForm : LibraryDialog
         private void BrowseEmulator()
         {
             using var file = new OpenFileDialog { Filter = "Emulator executable (*.exe)|*.exe", CheckFileExists = true };
-            if (file.ShowDialog(this) != DialogResult.OK) return;
+            if (LibraryDialog.ShowPicker(this, file) != DialogResult.OK) return;
             fields[1].Text = file.FileName;
             fields[2].Text = Path.GetDirectoryName(file.FileName)!;
             switch (Path.GetFileNameWithoutExtension(file.FileName).ToLowerInvariant())
@@ -182,7 +182,7 @@ internal sealed class LibraryImportForm : LibraryDialog
                 !Path.GetExtension(values[1]).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
                 values[4].Length == 0 || values[5].Length == 0 || !Directory.Exists(values[6]))
             {
-                MessageBox.Show(this, "Choose a named profile, emulator executable, ROM extensions, platform and existing ROM folder.", Text);
+                LibraryDialog.ShowMessage(this, "Choose a named profile, emulator executable, ROM extensions, platform and existing ROM folder.", Text);
                 return;
             }
             Result = new(values[0], values[1], values[2], values[3], values[4], values[5], values[6]);

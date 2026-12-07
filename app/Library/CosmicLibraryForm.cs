@@ -374,7 +374,7 @@ internal sealed partial class CosmicLibraryForm : RForm
     private void AddGame()
     {
         using var picker = new OpenFileDialog { Filter = "Windows executables (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (LibraryDialog.ShowPicker(this, picker) != DialogResult.OK) return;
         var imported = library.Import([new LibraryGame(picker.FileName, null, null)]);
         QueueImported(imported);
         RefreshPlatforms();
@@ -522,7 +522,7 @@ internal sealed partial class CosmicLibraryForm : RForm
         if (actions.Count == 0) return;
         var action = LibraryActionsForm.Choose(this, actions);
         if (action == null) return;
-        if (action.Kind == LibraryActionKind.TrustedScript && MessageBox.Show(this,
+        if (action.Kind == LibraryActionKind.TrustedScript && LibraryDialog.ShowMessage(this,
                 $"Run this trusted script?\n\n{action.Target}", "Launch script", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         launching = true;

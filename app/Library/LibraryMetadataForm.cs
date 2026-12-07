@@ -114,7 +114,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
         {
             Filter = "Video files (*.mp4;*.wmv;*.m4v)|*.mp4;*.wmv;*.m4v", CheckFileExists = true, RestoreDirectory = true
         };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (LibraryDialog.ShowPicker(this, picker) != DialogResult.OK) return;
 
         busy = true;
         var token = lifetime.Token;
@@ -147,7 +147,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
             status.Text = "Enter an HTTPS trailer URL.";
             return;
         }
-        if (MessageBox.Show(this, "Cache this trailer only if you have permission to download it. Continue?", Text,
+        if (LibraryDialog.ShowMessage(this, "Cache this trailer only if you have permission to download it. Continue?", Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         busy = true;
         var token = lifetime.Token;

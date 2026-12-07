@@ -65,7 +65,7 @@ internal sealed class LibraryActionsForm : LibraryDialog
     private void Browse()
     {
         using var picker = new OpenFileDialog { Filter = "Launch targets (*.exe;*.lnk;*.ps1)|*.exe;*.lnk;*.ps1", CheckFileExists = true };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (LibraryDialog.ShowPicker(this, picker) != DialogResult.OK) return;
         fields[1].Text = picker.FileName;
         if (string.IsNullOrWhiteSpace(fields[3].Text)) fields[3].Text = Path.GetDirectoryName(picker.FileName)!;
     }
@@ -77,7 +77,7 @@ internal sealed class LibraryActionsForm : LibraryDialog
         var action = new LibraryAction(name.Length == 0 ? kind.ToString() : name, kind, fields[1].Text.Trim(),
             fields[2].Text.Trim(), fields[3].Text.Trim(), fields[4].Text.Trim(), fields[5].Text.Trim());
         try { LibraryLauncher.Build(action); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, Text); return; }
+        catch (Exception ex) { LibraryDialog.ShowMessage(this, ex.Message, Text); return; }
         int index = actions.SelectedIndex;
         if (index < 0) index = actions.Items.Add(action);
         else actions.Items[index] = action;

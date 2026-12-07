@@ -1395,7 +1395,7 @@ namespace GHelper
             Thread t = new Thread(() =>
             {
                 OpenFileDialog ofd = new OpenFileDialog();
-                ofd.Filter = "G-Helper Mouse Profile V1 (*.gmp1)|*.gmp1";
+                ofd.Filter = "WinXotic Mouse Profile V1 (*.gmp1)|*.gmp1";
 
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
@@ -1434,7 +1434,7 @@ namespace GHelper
             Thread t = new Thread(() =>
             {
                 SaveFileDialog sfd = new SaveFileDialog();
-                sfd.Filter = "G-Helper Mouse Profile V1 (*.gmp1)|*.gmp1";
+                sfd.Filter = "WinXotic Mouse Profile V1 (*.gmp1)|*.gmp1";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {

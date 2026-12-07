@@ -190,7 +190,7 @@ internal sealed class LibraryTrailer : IDisposable
         folder.Click += (_, _) =>
         {
             using var picker = new FolderBrowserDialog { Description = "Select a directory for new WinXotic trailer downloads" };
-            if (picker.ShowDialog(dialog) == DialogResult.OK)
+            if (LibraryDialog.ShowPicker(dialog, picker) == DialogResult.OK)
             {
                 location = picker.SelectedPath;
                 folder.Text = Path.GetFileName(location.TrimEnd(Path.DirectorySeparatorChar));
@@ -238,7 +238,7 @@ internal sealed class LibraryTrailer : IDisposable
             catch (Exception ex)
             {
                 if (!dialog.IsDisposed && !token.IsCancellationRequested)
-                    MessageBox.Show(dialog, ex.Message, "Media dependencies", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LibraryDialog.ShowMessage(dialog, ex.Message, "Media dependencies", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {

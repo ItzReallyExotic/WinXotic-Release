@@ -60,6 +60,13 @@ namespace GHelper
                 Charge();
                 return;
             }
+            bool backgroundStartup = action == "startup";
+            if (backgroundStartup)
+            {
+                ProcessHelper.SetPriority(ProcessPriorityClass.High);
+                // Start each sign-in with the overlay off, including after a display wake.
+                if (AppConfig.IsOverlay()) AppConfig.Set("overlay", 0);
+            }
 
             string language = AppConfig.GetString("language");
             try
@@ -90,7 +97,7 @@ namespace GHelper
             hardwareOverlay = new HardwareOverlay();
 
             ProcessHelper.CheckAlreadyRunning();
-            ProcessHelper.SetPriority();
+            if (!backgroundStartup) ProcessHelper.SetPriority();
 
             CleanupLegacyFiles();
 
@@ -174,7 +181,7 @@ namespace GHelper
             });
             PeripheralsProvider.RegisterForDeviceEvents();
 
-            if (Environment.CurrentDirectory.Trim('\\') == Application.StartupPath.Trim('\\') || action.Length > 0)
+            if (!backgroundStartup && (Environment.CurrentDirectory.Trim('\\') == Application.StartupPath.Trim('\\') || action.Length > 0))
             {
                 SettingsToggle(false);
             }

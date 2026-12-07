@@ -151,7 +151,7 @@ internal sealed class CosmicArtworkDialog : LibraryDialog
     private async Task ImportAsync()
     {
         using var picker = new OpenFileDialog { Filter = "Image files (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp" };
-        if (picker.ShowDialog(this) == DialogResult.OK) await SaveArtworkAsync(picker.FileName);
+        if (LibraryDialog.ShowPicker(this, picker) == DialogResult.OK) await SaveArtworkAsync(picker.FileName);
     }
 
     private Task SaveSelectionAsync() => results.SelectedItem is CosmicArtwork.Choice choice
