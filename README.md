@@ -21,6 +21,4 @@ Extract the ZIP and open `WinXotic.exe`. The Windows x64 runtime is included.
 
 **Verified on the ROG Ally X.** This release is for **Windows x64**. Legion Go and Steam Deck owners running Windows can try the library, with hardware controls varying by device and driver. SteamOS is outside this release.
 
-## Project and license
-
-WinXotic is a GPLv3 fork of [G-Helper by Serge and contributors](https://github.com/seerge/g-helper). See the [GPLv3 license](LICENSE), [upstream documentation](docs/README.md), and [WinXotic media documentation](docs/phase-4.1-media.md).
+[License](LICENSE) · [WinXotic media documentation](docs/phase-4.1-media.md)
