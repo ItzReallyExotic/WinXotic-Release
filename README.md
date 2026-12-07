@@ -9,25 +9,41 @@
 
 **[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
-## What you get
+## WinXotic 3.1.0 at a glance
 
-- **Exotic Remote.** Reuse an installed Moonlight profile, discover or remember PCs, browse the authenticated Sunshine app catalog, and start a stream from WinXotic. Includes input settings, private VPN addresses, editable 1080p presets, temporary internal-panel refresh matching, and post-session recommendations from Moonlight measurements.
-- **Cosmic Live and Cosmic Depth.** Animated ribbons and particles, dimensional typography, adjustable transparency, built-in and custom appearance presets, and JSON theme transfer.
-- **Fullscreen browsing.** Standalone covers retain their full artwork and can stay a fixed size. The scrollable game information panel docks to the action bar, with trailer playback behind the tiles.
-- **Controller Back behavior.** Nested screens return to their parent, Library Tools returns to fullscreen browsing, and the HUD tracks the previous page.
-- **Overlay utilities.** In-screen display resolution and brightness, battery and charge limits, controller configuration, AMD features, CPU Boost, Fans + Power, Extra, and Lossless Scaling.
+| Area | What you can do |
+| --- | --- |
+| **Performance HUD** | Access supported ASUS power profiles, CPU and platform power limits, CPU Boost, Fans + Power, fan curves, charge limits, brightness and resolution controls. Use contextual performance categories without switching out of your current game for ordinary adjustments. |
+| **Battery Intelligence** | Check battery percentage and AC state, energy and design capacity when reported, charge and system draw, health, runtime and time-to-charge-limit estimates. Compare recent system draw with the budget for a target playtime. A target estimate does not change your TDP. |
+| **AMD and Lossless Scaling** | Access supported AFMF, RSR, RIS, frame limits and refresh controls. The Lossless Scaling toggle reads the actual saved shortcut on demand or uses an explicit override. Lossless Scaling is a separate application. |
+| **ROG controls** | Configure supported Ally controller modes, mappings, rear paddles, lighting and desktop mouse mode. Steam Input is not required. Supported options depend on hardware, drivers and firmware. |
+| **Game library** | Browse fullscreen covers with controller navigation, recent games, favorites, collections, search, filters and game details. The Home shelf launches recent supported games and shows cached media. A tracked game can return to the library when it exits. |
+| **Emulation** | Import ROMs, scan folders recursively, detect supported emulators, group numbered discs, and retain custom launch actions. Typical single-ROM setup needs the ROM and the emulator executable. |
+| **Artwork and trailers** | Fetch supported artwork, logos, metadata and trailers; use local images and videos; configure autoplay, looping, volume and background dimming. FFmpeg, FFprobe and optional download tools are provisioned separately where supported. |
+| **Cosmic appearance** | Customize animated backgrounds, dimensional typography, accent colors, transparency and motion. Community themes support search, categories, featured and recent views, compatibility and revisions, with validation before applying theme settings. |
+| **Exotic Remote** | Reuse an authorized Moonlight and Sunshine configuration, remember PCs, browse exposed apps, launch streams, use supported LAN Wake-on-LAN, and choose editable quality presets. Supported sessions can show a live preview and backend measurements and temporarily match client refresh. |
+| **Exotic PlayStation** | Use verified official Chiaki-ng provisioning, existing registered consoles, profile editing, reconnect, temporary power settings and optional console library entries. Registration, PSN and actions unavailable through the supported Windows backend remain upstream. |
+| **Exotic Sync** | Map an individual game save through an existing authorized Syncthing folder. Use pre/post-game sync, local snapshots, content hashes and conflict preservation. Post-game sync waits for the mapped file to settle. |
+| **Updates and startup** | Check official releases, choose a channel, stage downloads with progress and GitHub SHA-256 verification, or skip a version. Use the Windows wizard or portable package. When configured for Windows sign-in, WinXotic can start in the background with the HUD hidden. |
 
-- **A cinematic game library.** Full-screen artwork and trailers, a scrollable carousel with hidden scrollbars, and larger controls with color-coded Cosmic borders. Choose the WinXotic look or its TrailerLovers-inspired theme.
-- **One library for Steam, PC games, and ROMs.** Organize games into collections, filter by platform or installation status, and keep cached artwork and trailers even after uninstalling a game.
-- **Easier emulation setup.** Pick your ROM folder and emulator executable. WinXotic scans subfolders, detects supported emulators, groups numbered discs, and skips exact duplicates.
-- **Media that fills itself in.** WinXotic looks up artwork, game info, and available trailers. It can set up FFmpeg automatically when a supported trailer needs it.
-- **Handheld controls within reach.** On supported hardware, the Performance HUD brings together power profiles, TDP, fan controls, display settings, and supported AMD features like AFMF and RSR.
+### Configure the Lossless Scaling toggle
 
-**Verified on the ROG Ally X.** This release is for **Windows x64**. Legion Go and Steam Deck owners running Windows can try the library, with hardware controls varying by device and driver. SteamOS is outside this release.
+1. In Lossless Scaling, set your **Scale Hotkey** and save it.
+2. In WinXotic, use **Performance → Scaling → Lossless Scaling**. It rereads the saved shortcut each time you press it.
+3. To use a manual binding instead, go to **Settings → Lossless Scaling shortcut**, enter a combination such as **Ctrl+Alt+F9**, and select **Save shortcut override**. Select **Follow Lossless Scaling** to return to automatic mode.
 
+Automatic mode reads the Lossless Scaling settings file without editing it. The legacy Alt+S is used only when that file is absent. If the file exists and its shortcut cannot be read, WinXotic asks for a matching manual override. Lossless Scaling must be running and able to receive the shortcut.
+
+### Reliability and verification
+
+3.1.0 includes atomic settings fallback writes, backup-first recovery, session-owned stream cleanup, Cosmic Live settings that honor reduced-motion previews, and shared background download deferral. Game saves, console registration, profiles, and library data remain local. The release assets contain no author device information.
+
+The Windows x64 installer uses the existing Inno Setup wizard with optional Chiaki-ng provisioning. The Windows x64 runtime is included in the setup and portable packages. The installer is unsigned. Use the explicitly named corresponding source archive for the source that built these assets.
+
+Trusted unattended updates and rollback, full Adaptive TDP and per-game battery history, native PlayStation session actions and telemetry, automatic save discovery, and signed virtual displays remain incomplete. Actual performance and control availability vary by hardware. See the feature matrix and performance report for testing scope.
 ## Quick start
 
-1. Download and run **WinXotic-v3.0.1-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
+1. Download and run **WinXotic-v3.1.0-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
 2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
 3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable, **Add ROM** for a ROM and emulator, or **Library tools → Bulk import** for multiple games.
 4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
@@ -125,3 +141,17 @@ WinXotic incorporates G-Helper and is distributed under GPL-3.0. The correspondi
 **WinXotic by [ItzReallyExotic](https://github.com/ItzReallyExotic), with development assistance from OpenAI Codex.**
 
 [Support WinXotic](SUPPORT.md) · [License](LICENSE) · [WinXotic media documentation](docs/phase-4.1-media.md)
+
+## Private development preview v3.1.0-dev.4
+
+Performance → Battery → Battery details shows remaining energy, system draw or charge rate when reported, a smoothed runtime estimate, and an optional target-playtime power budget. App & System → Exotic Update shows download progress and can skip or re-enable a release. The installer still offers the official, verified Chiaki-ng Windows x64 backend on demand.
+
+The preview uses a separate Windows installation. It does not include console registrations or personal settings. The portable package can be extracted into a separate directory. See [the feature inventory](WINXOTIC-FEATURE-INVENTORY.md), [feature matrix](WINXOTIC-FEATURE-MATRIX.md), [performance report](WINXOTIC-PERFORMANCE-REPORT.md), and [roadmap](WINXOTIC-ROADMAP.md) for implementation and verification scope.
+
+## Public preview v3.1.0-beta.1
+
+This Windows x64 preview adds design capacity and battery health when Windows reports them, estimates time to the configured charge limit, and shows whether recent system draw is on pace for the selected runtime. Post-game Save Sync waits for the mapped file to settle before syncing. Cosmic Community adds catalog categories, featured and recent views, descriptions, compatibility information, and revisions.
+
+Use the setup wizard for an installed preview, or extract the portable ZIP to a separate folder. Windows startup can run the preview in the background with the HUD hidden. The setup wizard can provision official Chiaki-ng separately. Console registrations, save maps, and other personal settings are stored locally and are excluded from release packages.
+
+Battery calculation, theme catalog validation, and disposable save tests passed. Adaptive TDP, unattended update and rollback, native PlayStation session controls, automatic save discovery, virtual display integration, and end-to-end hardware testing remain in progress. See the completion register for verification scope.
