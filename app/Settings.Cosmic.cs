@@ -60,6 +60,7 @@ public partial class SettingsForm
         });
         AddCosmicAction(HudPage.Social, HudGlyph.Social, "Open Discord", () => OpenCosmicTarget("https://discord.com/app"));
         AddCosmicAction(HudPage.Social, HudGlyph.Controller, "Steam Friends", () => OpenCosmicTarget("steam://open/friends"));
+        AddSessionWidget("Spotify", "Spotify", OpenSpotify);
         AddCosmicAction(HudPage.Media, HudGlyph.Media, "Play / Pause", () => KeyboardHook.KeyPress(Keys.MediaPlayPause));
         AddCosmicAction(HudPage.Media, HudGlyph.Media, "Next track", () => KeyboardHook.KeyPress(Keys.MediaNextTrack));
         AddCosmicAction(HudPage.Media, HudGlyph.Media, "Previous track", () => KeyboardHook.KeyPress(Keys.MediaPreviousTrack));
@@ -101,6 +102,7 @@ public partial class SettingsForm
             Opacity = value / 100d;
         };
         AddHudSection(CosmicStack(accent, opacity), HudPage.Settings, HudGlyph.Sun, "Cosmic theme");
+        AddCosmicSettings();
 
     }
 
@@ -489,6 +491,12 @@ public partial class SettingsForm
                 int index = entries.FindIndex(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
                 if (index < 0)
                 {
+                    if (games && new GameLibrary().Games().Any(item =>
+                        item.ImportIdentity.Equals(new LibraryGame(path, null, null).ImportIdentity, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        ShowMessage("That game is already in your library.", "Add game executable");
+                        return;
+                    }
                     string? product = games ? await Task.Run(() => ReadGameTitle(path)) : null;
                     if (IsDisposed) return;
                     index = entries.Count;

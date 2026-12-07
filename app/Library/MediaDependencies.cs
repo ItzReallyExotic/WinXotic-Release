@@ -18,7 +18,7 @@ internal static class MediaDependencies
     private static readonly Package[] Packages =
     [
         new("yt-dlp", ["yt-dlp.exe"], token => GitHubReleaseAsync("yt-dlp/yt-dlp", _ => "yt-dlp.exe", token)),
-        new("FFmpeg", ["ffmpeg.exe", "ffprobe.exe"], token => GitHubReleaseAsync("GyanD/codexffmpeg", tag => $"ffmpeg-{tag}-essentials_build.zip", token)),
+        new("FFmpeg", ["ffmpeg.exe", "ffprobe.exe"], FfmpegReleaseAsync),
         new("Deno", ["deno.exe"], token => GitHubReleaseAsync("denoland/deno", _ => "deno-x86_64-pc-windows-msvc.zip", token))
     ];
     private static bool started;
@@ -91,6 +91,89 @@ internal static class MediaDependencies
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try { await process().ConfigureAwait(false); }
         finally { Gate.Release(); }
+    }
+
+    private static readonly Dictionary<string, DateTime> Verified = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (long Time, string Error)> ProvisioningFailures = new();
+
+    internal static async Task<string[]> RequireAsync(string name, CancellationToken token)
+    {
+        var package = Packages.Single(item => item.Name == name);
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            string active = Path.Combine(Root, package.Name);
+            string key = package.Name switch { "FFmpeg" => "cosmic_ffmpeg", "Deno" => "cosmic_deno", _ => "cosmic_ytdlp" };
+            string configured = AppConfig.GetString(key) ?? "";
+            var directories = new List<string>();
+            if (Path.IsPathFullyQualified(configured)) directories.Add(Path.GetDirectoryName(configured)!);
+            directories.AddRange([active, active + ".previous", Path.Combine(AppContext.BaseDirectory, "Tools"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")]);
+            if (name == "FFmpeg")
+            {
+                directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ffmpeg", "bin"));
+                directories.Add(Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "ffmpeg", "bin"));
+            }
+            directories.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                .Select(path => path.Trim().Trim('"')).Where(Path.IsPathFullyQualified));
+            foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var tools = package.Executables.Select(file => Path.Combine(directory, file)).ToArray();
+                if (Path.IsPathFullyQualified(configured) && directory == Path.GetDirectoryName(configured))
+                    tools[0] = configured;
+                if (!tools.All(File.Exists)) continue;
+                try
+                {
+                    foreach (string tool in tools) await VerifyAsync(tool, token).ConfigureAwait(false);
+                    return tools;
+                }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                {
+                    Logger.WriteLine($"{name} failed validation in {directory}: {ex.Message}");
+                }
+            }
+
+            if (Gameplay) throw new IOException($"{name} setup will resume after gameplay.");
+            if (ProvisioningFailures.TryGetValue(name, out var failure) && Environment.TickCount64 - failure.Time < 45_000)
+                throw new IOException(failure.Error);
+            try
+            {
+                var release = await package.Discover(token).ConfigureAwait(false);
+                await InstallAsync(package, release, active, active + ".previous", false, token).ConfigureAwait(false);
+                ProvisioningFailures.Remove(name);
+                return package.Executables.Select(file => Path.Combine(active, file)).ToArray();
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is IOException or HttpRequestException or TaskCanceledException or System.ComponentModel.Win32Exception)
+            {
+                string error = $"{name} automatic setup failed: {ex.Message}";
+                ProvisioningFailures[name] = (Environment.TickCount64, error);
+                throw new IOException(error, ex);
+            }
+        }
+        finally { Gate.Release(); }
+    }
+
+    private static async Task VerifyAsync(string path, CancellationToken token)
+    {
+        var updated = File.GetLastWriteTimeUtc(path);
+        if (!Verified.TryGetValue(path, out var checkedAt) || updated != checkedAt)
+        {
+            await ProbeAsync(path, token).ConfigureAwait(false);
+            Verified[path] = updated;
+        }
+    }
+
+    private static async Task<Release> FfmpegReleaseAsync(CancellationToken token)
+    {
+        const string origin = "https://www.gyan.dev/ffmpeg/builds/";
+        string version = (await Http.GetStringAsync(origin + "ffmpeg-release-essentials.zip.ver", token).ConfigureAwait(false)).Trim();
+        if (!Regex.IsMatch(version, @"^\d+\.\d+(\.\d+)?$")) throw new IOException("The FFmpeg distributor returned an invalid version.");
+        string url = origin + $"packages/ffmpeg-{version}-essentials_build.zip";
+        string manifest = await Http.GetStringAsync(origin + "ffmpeg-release-essentials.zip.sha256", token).ConfigureAwait(false);
+        string hash = Regex.Match(manifest, @"^\s*([a-fA-F0-9]{64})(?:\s|$)").Groups[1].Value;
+        if (hash.Length != 64) throw new IOException("The FFmpeg distributor returned an invalid checksum.");
+        return new(version, url, hash);
     }
 
     internal static async Task UpdateAsync(bool repair, bool automatic, CancellationToken token)
@@ -203,6 +286,10 @@ internal static class MediaDependencies
                         ?? throw new IOException($"The archive lacks {executable}.");
                     entry.ExtractToFile(Path.Combine(stage, executable));
                 }
+                var license = archive.Entries.FirstOrDefault(item =>
+                    item.Name.Equals("LICENSE", StringComparison.OrdinalIgnoreCase) ||
+                    item.Name.Equals("LICENSE.txt", StringComparison.OrdinalIgnoreCase));
+                license?.ExtractToFile(Path.Combine(stage, "LICENSE.txt"));
             }
             else File.Move(file, Path.Combine(stage, package.Executables.Single()));
             File.Delete(file);

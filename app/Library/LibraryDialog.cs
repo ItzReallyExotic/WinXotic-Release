@@ -1,4 +1,5 @@
 using GHelper.UI;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
 namespace GHelper.Library;
@@ -22,10 +23,24 @@ internal class LibraryDialog : RForm
             int pressed = input & ~lastInput;
             lastInput = input;
             if (!ContainsFocus) return;
-            if ((pressed & 0x2000) != 0) Back();
-            else if ((pressed & 0x1000) != 0 && ActiveControl is IButtonControl button) button.PerformClick();
+            var combo = ActiveControl as ComboBox;
+            if ((pressed & 0x2000) != 0)
+            {
+                if (combo is { DroppedDown: true }) combo.DroppedDown = false;
+                else Back();
+            }
+            else if ((pressed & 0x1000) != 0)
+            {
+                if (ActiveControl is IButtonControl button) button.PerformClick();
+                else if (combo != null) combo.DroppedDown = !combo.DroppedDown;
+            }
             else if ((pressed & 0x000F) != 0)
-                SelectNextControl(ActiveControl, (pressed & 0x0005) == 0, true, true, true);
+            {
+                bool forward = (pressed & 0x0005) == 0;
+                if (combo is { DroppedDown: true } && combo.Items.Count != 0)
+                    combo.SelectedIndex = Math.Clamp(combo.SelectedIndex + (forward ? 1 : -1), 0, combo.Items.Count - 1);
+                else SelectNextControl(ActiveControl, forward, true, true, true);
+            }
         };
     }
 
@@ -39,6 +54,38 @@ internal class LibraryDialog : RForm
         lastInput = LibraryGamepad.Read();
         controller.Start();
         base.OnShown(e);
+    }
+
+    internal void ApplyTrailerChrome()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        BackColor = Color.FromArgb(17, 19, 28);
+        var header = new Panel { Dock = DockStyle.Top, Height = 51, BackColor = Color.FromArgb(23, 26, 40), Padding = new Padding(14, 8, 9, 8) };
+        var title = new Label
+        {
+            Text = Text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            Font = new Font(Font.FontFamily, 12f, FontStyle.Bold), ForeColor = CosmicAccents[0]
+        };
+        var close = new RButton
+        {
+            Text = "×", AccessibleName = "Close dialog", Width = 42, Dock = DockStyle.Right, DialogResult = DialogResult.Cancel
+        };
+        header.Controls.Add(title);
+        header.Controls.Add(close);
+        header.Paint += (_, args) =>
+        {
+            if (header.ClientSize.Width <= 0) return;
+            var stripe = new Rectangle(0, header.ClientSize.Height - 2, header.ClientSize.Width, 2);
+            using var gradient = new LinearGradientBrush(stripe, CosmicAccents[0], CosmicAccents[3], 0f);
+            gradient.InterpolationColors = new ColorBlend
+            {
+                Colors = [CosmicAccents[0], CosmicAccents[1], CosmicAccents[2], CosmicAccents[3]],
+                Positions = [0f, .33f, .66f, 1f]
+            };
+            args.Graphics.FillRectangle(gradient, stripe);
+        };
+        Controls.Add(header);
+        ClientSize = new Size(ClientSize.Width, ClientSize.Height + header.Height);
     }
 
     internal static DialogResult ShowPicker(Form owner, CommonDialog picker) =>

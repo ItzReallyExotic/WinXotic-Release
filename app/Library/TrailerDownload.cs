@@ -123,18 +123,16 @@ internal static class TrailerDownload
             }
             else if (IsSteamVideo(uri))
             {
-                await MediaDependencies.RunMediaAsync(() => SaveSteamStreamAsync(uri, video, token), token).ConfigureAwait(false);
+                var ffmpeg = await MediaDependencies.RequireAsync("FFmpeg", token).ConfigureAwait(false);
+                await MediaDependencies.RunMediaAsync(() => SaveSteamStreamAsync(ffmpeg, uri, video, token), token).ConfigureAwait(false);
             }
             else if (uri.Host is "www.youtube.com" or "youtube.com" or "youtu.be")
             {
+                string download = (await MediaDependencies.RequireAsync("yt-dlp", token).ConfigureAwait(false))[0];
+                string ffmpeg = (await MediaDependencies.RequireAsync("FFmpeg", token).ConfigureAwait(false))[0];
+                string deno = (await MediaDependencies.RequireAsync("Deno", token).ConfigureAwait(false))[0];
                 await MediaDependencies.RunMediaAsync(async () =>
                 {
-                    var download = FindTool("cosmic_ytdlp", "yt-dlp.exe") ??
-                        throw new IOException("Install media tools from Library settings.");
-                    var ffmpeg = FindTool("cosmic_ffmpeg", "ffmpeg.exe") ??
-                        throw new IOException("Install media tools from Library settings.");
-                    var deno = FindTool("cosmic_deno", "deno.exe") ??
-                        throw new IOException("Install the Deno runtime from Library settings.");
                     int height = AppConfig.Get("cosmic_trailer_quality", 720);
                     if (height is not (480 or 720 or 1080)) height = 720;
                     var info = new ProcessStartInfo(download) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = staging };
@@ -181,15 +179,10 @@ internal static class TrailerDownload
         }
     }
 
-    private static async Task SaveSteamStreamAsync(Uri uri, string path, CancellationToken token)
+    private static async Task SaveSteamStreamAsync(string[] tools, Uri uri, string path, CancellationToken token)
     {
-        var ffmpeg = FindTool("cosmic_ffmpeg", "ffmpeg.exe") ??
-            throw new IOException("Install FFmpeg from Media and metadata to download adaptive Steam trailers.");
-        string siblingProbe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
-        var ffprobe = File.Exists(siblingProbe) ? siblingProbe : MediaDependencies.Find("ffprobe.exe") ??
-            throw new IOException("Repair the media dependencies to install FFprobe.");
         string[] inputOptions = ["-protocol_whitelist", "https,tls,tcp", "-rw_timeout", "15000000"];
-        string json = await RunToolAsync(ffprobe,
+        string json = await RunToolAsync(tools[1],
             ["-v", "error", .. inputOptions, "-show_entries", "stream=index,codec_type,height", "-of", "json", uri.AbsoluteUri], token).ConfigureAwait(false);
         using var document = JsonDocument.Parse(json);
         var streams = document.RootElement.GetProperty("streams").EnumerateArray().ToArray();
@@ -206,7 +199,7 @@ internal static class TrailerDownload
             "-i", uri.AbsoluteUri, "-map", "0:" + video.GetProperty("index").GetInt32()];
         if (audio.ValueKind != JsonValueKind.Undefined) arguments.AddRange(["-map", "0:" + audio.GetProperty("index").GetInt32()]);
         arguments.AddRange(["-c", "copy", "-movflags", "+faststart", "-t", "180", "-fs", MaximumBytes.ToString(), path]);
-        await RunToolAsync(ffmpeg, arguments, token).ConfigureAwait(false);
+        await RunToolAsync(tools[0], arguments, token).ConfigureAwait(false);
     }
 
     private static async Task<string> RunToolAsync(string executable, IEnumerable<string> arguments, CancellationToken token)

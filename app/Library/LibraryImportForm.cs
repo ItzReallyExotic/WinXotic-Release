@@ -8,6 +8,7 @@ internal sealed class LibraryImportForm : LibraryDialog
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 29, TextAlign = ContentAlignment.MiddleLeft };
     private readonly CancellationTokenSource lifetime = new();
     private bool busy;
+    private ImportedGame[]? automaticImport;
 
     internal LibraryImportForm()
     {
@@ -17,14 +18,15 @@ internal sealed class LibraryImportForm : LibraryDialog
         StartPosition = FormStartPosition.CenterParent;
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8) };
         tools.Controls.AddRange([Button("Scan PC folder", ScanFolderAsync), Button("Scan installed Steam games", ScanSteamAsync),
-            Button("Scan emulator library", ScanEmulatorAsync), Button("Open Playnite JSON export", OpenPlayniteAsync)]);
+            Button("Import ROMs", ScanEmulatorAsync), Button("Open Playnite JSON export", OpenPlayniteAsync)]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8) };
         var rescan = new CheckBox { Text = "Rescan saved ROM profiles on library open", AutoSize = true,
-            Checked = AppConfig.Is("cosmic_rescan_roms") };
+            Checked = AppConfig.IsNotFalse("cosmic_rescan_roms") };
         rescan.CheckedChanged += (_, _) => AppConfig.Set("cosmic_rescan_roms", rescan.Checked ? 1 : 0);
         footer.Controls.Add(Button("Select all", () => { SetChecked(true); return Task.CompletedTask; }));
         footer.Controls.Add(Button("Select none", () => { SetChecked(false); return Task.CompletedTask; }));
         footer.Controls.Add(new RButton { Text = "Import selected", AutoSize = true, DialogResult = DialogResult.OK });
+        footer.Controls.Add(Button("Advanced emulator setup", AdvancedEmulatorAsync));
         footer.Controls.Add(rescan);
         Controls.Add(results);
         Controls.Add(status);
@@ -33,7 +35,7 @@ internal sealed class LibraryImportForm : LibraryDialog
         FormClosed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
     }
 
-    internal ImportedGame[] Selected => results.CheckedItems.Cast<ImportedGame>().ToArray();
+    internal ImportedGame[] Selected => automaticImport ?? results.CheckedItems.Cast<ImportedGame>().ToArray();
 
     private static RButton Button(string title, Func<Task> action)
     {
@@ -66,6 +68,43 @@ internal sealed class LibraryImportForm : LibraryDialog
     }
 
     private async Task ScanEmulatorAsync()
+    {
+        if (busy) return;
+        using var folder = new FolderBrowserDialog { Description = "Choose the folder containing your ROMs" };
+        if (LibraryDialog.ShowPicker(this, folder) != DialogResult.OK) return;
+        using var emulator = new OpenFileDialog { Title = "Choose the emulator executable",
+            Filter = "Emulator executables (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true };
+        if (LibraryDialog.ShowPicker(this, emulator) != DialogResult.OK) return;
+        busy = true;
+        var token = lifetime.Token;
+        try
+        {
+            var scan = EmulatorProfiles.Detect(emulator.FileName, folder.SelectedPath);
+            status.Text = $"Scanning for {scan.Name} games…";
+            var progress = new Progress<int>(count =>
+            {
+                if (!IsDisposed && !token.IsCancellationRequested) status.Text = $"Scanning ROM folders · {count:N0} files checked";
+            });
+            var matches = await Task.Run(() => LibraryImport.ScanRoms(scan, token, progress).ToArray(), token);
+            if (IsDisposed || token.IsCancellationRequested) return;
+            LibraryImport.SaveScan(scan);
+            if (matches.Length == 0)
+            {
+                status.Text = $"No compatible {scan.Name} games found. Supported extensions: {scan.Extensions}.";
+                return;
+            }
+            automaticImport = matches;
+            DialogResult = DialogResult.OK;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!IsDisposed) status.Text = ex.Message;
+        }
+        finally { busy = false; }
+    }
+
+    private async Task AdvancedEmulatorAsync()
     {
         if (busy) return;
         using var config = new EmulatorScanForm();

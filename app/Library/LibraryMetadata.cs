@@ -81,7 +81,7 @@ internal static class LibraryMetadataProviders
 
     private static async Task<(int AppId, JsonElement Data)> SteamDetailsAsync(LibraryGame game, string title, CancellationToken token)
     {
-        int? id = await CosmicArtwork.IdentifySteamAppAsync(game.Path, title, token).ConfigureAwait(false);
+        int? id = await CosmicArtwork.IdentifySteamAppAsync(game.MetadataIdentity, title, token).ConfigureAwait(false);
         if (id == null) return (0, default);
         using var response = await Client.GetAsync($"https://store.steampowered.com/api/appdetails?appids={id}&l=english", token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();

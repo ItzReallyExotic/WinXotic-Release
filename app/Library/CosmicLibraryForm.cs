@@ -13,8 +13,11 @@ internal sealed partial class CosmicLibraryForm : RForm
     private readonly ComboBox platform = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Platform" };
     private readonly ComboBox view = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Library view" };
     private readonly ComboBox sort = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Sort games" };
+    private readonly ComboBox installation = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Installation status", Width = 142 };
+    private readonly ComboBox source = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Game source", Width = 125 };
+    private HashSet<int> installedSteamGames = [];
     private readonly CheckBox favorites = new() { Text = "Favorites", AutoSize = true };
-    private readonly FlowLayoutPanel cards = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8) };
+    private readonly LibraryScrollSurfaces.Carousel cards = new() { AutoScroll = true, Padding = new Padding(8) };
     private readonly Label details = new() { Dock = DockStyle.Fill, Padding = new Padding(14), AutoEllipsis = true };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(8) };
     private readonly Button play;
@@ -23,10 +26,17 @@ internal sealed partial class CosmicLibraryForm : RForm
     private readonly Button previous;
     private readonly Button next;
     private readonly Button mediaButton;
+    private readonly Button trailerAction;
+    private readonly Button browsingMode;
+    private readonly Button addGame;
+    private readonly Label gameHeading = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+    private bool fullscreenBrowsing = AppConfig.IsNotFalse("cosmic_library_cinematic");
+    private Action? updateBrowsingLayout;
     private readonly System.Windows.Forms.Timer gamepad = new() { Interval = 65 };
     private readonly List<(LibraryGame Game, RButton Button, PictureBox Cover)> visibleGames = [];
-    private readonly PictureBox heroArt = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
-    private readonly PictureBox heroLogo = new() { Dock = DockStyle.Top, Height = 88, SizeMode = PictureBoxSizeMode.Zoom };
+    private readonly PictureBox heroArt = new LibraryBackdrop { Dock = DockStyle.Fill, BackColor = Color.FromArgb(17, 19, 28) };
+    private readonly LibraryBackdrop heroLogo = new() { Dock = DockStyle.Top, Height = 88, SizeMode = PictureBoxSizeMode.Zoom,
+        Visible = false, FillFrame = false };
     private CancellationTokenSource? heroLoad;
     private readonly LibraryTrailer trailer;
     private readonly LibraryMediaQueue media;
@@ -62,76 +72,223 @@ internal sealed partial class CosmicLibraryForm : RForm
         KeyPreview = true;
 
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), WrapContents = true };
-        var title = new Label { Text = "WinXotic Game Library", AutoSize = true, Font = new Font(Font.FontFamily, 18, FontStyle.Bold),
+        var title = new Label { Text = "WinXotic", AutoSize = true, Font = new Font(Font.FontFamily, 18, FontStyle.Bold),
             ForeColor = CosmicAccent, Margin = new Padding(3, 4, 18, 4) };
         view.Items.AddRange(["Cover row", "Grid"]);
         sort.Items.AddRange(["Title", "Recently played"]);
+        installation.Items.AddRange(["All games", "Installed", "Uninstalled", "Unknown status"]);
+        source.Items.AddRange(["All sources", "Steam", "PC files", "ROMs", "Other"]);
+        installation.SelectedIndex = source.SelectedIndex = 0;
         view.SelectedIndex = sort.SelectedIndex = 0;
         search.Width = 210;
         platform.Width = 130;
-        mediaButton = new RButton { Text = "Media and metadata", AccessibleName = "Media and metadata", AutoSize = true, MinimumSize = new Size(88, 34) };
+        mediaButton = LibraryButton("Media and metadata", 3);
         libraryMenu = MediaMenu();
         mediaButton.Click += (_, _) => libraryMenu.Show(mediaButton, new Point(0, mediaButton.Height));
-        toolbar.Controls.AddRange([search, platform, view, sort, favorites,
-            Button("Add game", AddGame), Button("Bulk import", async () => await ImportGamesAsync()), mediaButton]);
-        var header = new Panel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(12, 8, 12, 8) };
-        var back = Button("Return to WinXotic", Close);
+        toolbar.Controls.AddRange([search, platform, source, installation, view, sort, favorites,
+            Button("Bulk import", async () => await ImportGamesAsync(), 4), Button("Appearance", ChooseAppearance, 2), mediaButton,
+            Button("Trailer settings", () => OpenMediaSettings(true), 6)]);
+        var header = new Panel { Dock = DockStyle.Top, Height = 68, Padding = new Padding(16, 9, 16, 9) };
+        var back = Button("Return to WinXotic", Close, 7);
         back.Dock = DockStyle.Right;
         header.Controls.Add(back);
+        browsingMode = Button("Fullscreen browsing", ToggleBrowsingMode, 1);
+        browsingMode.Dock = DockStyle.Right;
+        header.Controls.Add(browsingMode);
+        addGame = Button("Add game", AddGame, 4);
+        addGame.Dock = DockStyle.Right;
+        header.Controls.Add(addGame);
+        var trailerSettings = Button("Trailer settings", () => OpenMediaSettings(true), 6);
+        trailerSettings.Dock = DockStyle.Right;
+        header.Controls.Add(trailerSettings);
         title.Dock = DockStyle.Left;
+        var consoleTabsPanel = BuildConsoleTabs();
+        header.Controls.Add(consoleTabsPanel);
         header.Controls.Add(title);
 
-        play = Button("Play", async () => await LaunchSelectedAsync());
-        favorite = Button("Favorite", ToggleFavorite);
-        artwork = Button("Game artwork", EditArtwork);
-        previous = Button("Previous", () => ChangePage(-1));
-        next = Button("Next", () => ChangePage(1));
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 51, Padding = new Padding(8) };
-        var options = new RButton { Text = "Game options", AccessibleName = "Game options", AutoSize = true, MinimumSize = new Size(88, 34) };
+        play = Button("Play", async () => await LaunchSelectedAsync(), 0, primary: true);
+        gameHub = Button("Game details", OpenGameHub, 1);
+        favorite = Button("Favorite", ToggleFavorite, 3);
+        artwork = Button("Game artwork", EditArtwork, 5);
+        previous = Button("Previous", () => ChangePage(-1), 7);
+        next = Button("Next", () => ChangePage(1), 4);
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(4, 4, 4, 4) };
+        var options = LibraryButton("Game options", 2);
         options.Click += (_, _) =>
         {
             if (Current is { } game) ShowGameMenu(game, options, new Point(0, options.Height));
         };
-        footer.Controls.AddRange([play, favorite, artwork, options, previous, next]);
-        var content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        content.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
-        content.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
-        var showcase = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(12, 0, 12, 0) };
-        showcase.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
-        showcase.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
-        var info = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(22, 22, 32), Padding = new Padding(6, 12, 6, 6) };
-        var hero = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(17, 19, 28) };
-        hero.Controls.Add(heroArt);
-        trailer = new LibraryTrailer(hero, heroArt);
+        trailerAction = Button("Play trailer", ToggleTrailerPlayback, 6);
+        footer.Controls.AddRange([play, gameHub, favorite, artwork, options, trailerAction, previous, next]);
+        var content = new Panel { Dock = DockStyle.Fill };
+        var info = new Panel { BackColor = Color.FromArgb(22, 22, 32), Padding = new Padding(6, 12, 6, 6) };
+        var shelf = new Panel { BackColor = Color.FromArgb(17, 19, 28) };
+        var backdrop = new Panel
+        {
+            Name = "LibraryTrailerBackground", Bounds = ClientRectangle, BackColor = heroArt.BackColor,
+            Enabled = false,
+            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
+        };
+        backdrop.Controls.Add(heroArt);
+        trailer = new LibraryTrailer(backdrop, heroArt);
+        trailer.StateChanged += UpdateTrailerAction;
+        ConfigureCinematic();
+        gameHeading.Height = 44;
+        gameHeading.Font = new Font(Font.FontFamily, 22, FontStyle.Bold);
+        gameHeading.ForeColor = RForm.foreMain;
+        gameHeading.Padding = new Padding(10, 0, 5, 0);
         info.Controls.Add(details);
         info.Controls.Add(heroLogo);
-        showcase.Controls.Add(info, 0, 0);
-        showcase.Controls.Add(hero, 1, 0);
-        content.Controls.Add(showcase, 0, 0);
-        content.Controls.Add(cards, 0, 1);
+        info.Controls.Add(gameHeading);
+        shelf.Controls.Add(cards);
+        content.Controls.Add(info);
+        content.Controls.Add(shelf);
+        void LayoutForeground()
+        {
+            int inset = LibraryPixels(fullscreenBrowsing ? 22 : 12);
+            int width = Math.Max(0, content.ClientSize.Width - inset * 2);
+            if (fullscreenBrowsing)
+            {
+                int shelfHeight = Math.Min(LibraryPixels((int)((UseTrailerLoversLayout ? 210 : 238) -
+                    cinematicProgress * (UseTrailerLoversLayout ? 112 : 128))),
+                    content.ClientSize.Height * 34 / 100);
+                int shelfTop = Math.Max(inset, content.ClientSize.Height - shelfHeight - inset);
+                int infoWidth = width * (UseTrailerLoversLayout ? 44 : 34) / 100;
+                int infoHeight = Math.Min(LibraryPixels((int)(245 - cinematicProgress * 144)), Math.Max(0, content.ClientSize.Height - inset * 2));
+                if (UseConsoleLayout)
+                {
+                    shelfHeight = Math.Min(LibraryPixels((int)(192 - cinematicProgress * 82)), content.ClientSize.Height / 3);
+                    shelf.Bounds = new Rectangle(inset, inset, width, shelfHeight);
+                    heroLogo.Height = LibraryPixels((int)(116 - cinematicProgress * 69));
+                    details.Visible = false;
+                    infoHeight = Math.Min(LibraryPixels((int)(270 - cinematicProgress * 95)),
+                        Math.Max(0, content.ClientSize.Height - shelf.Bottom - inset * 2));
+                    int left = inset + width * 6 / 100;
+                    int top = Math.Max(shelf.Bottom + inset, (content.ClientSize.Height - infoHeight) * 4 / 5);
+                    info.Bounds = new Rectangle(left, top, Math.Min(width * 68 / 100, width - left), infoHeight);
+                }
+                else if (UseTrailerLoversLayout)
+                {
+                    heroLogo.Height = LibraryPixels((int)(66 - cinematicProgress * 36));
+                    details.Visible = cinematicProgress < .65;
+                    int infoBottom = Math.Max(inset, shelfTop - LibraryPixels(8));
+                    info.Bounds = new Rectangle(inset, Math.Max(inset, infoBottom - infoHeight),
+                        infoWidth, Math.Min(infoHeight, infoBottom - inset));
+                    shelf.Bounds = new Rectangle(inset, shelfTop, width, shelfHeight);
+                }
+                else
+                {
+                    info.Bounds = new Rectangle(inset, Math.Max(inset, content.ClientSize.Height - infoHeight - inset),
+                        infoWidth, infoHeight);
+                    shelf.Bounds = new Rectangle(info.Right + inset, shelfTop, Math.Max(0, width - infoWidth - inset), shelfHeight);
+                }
+            }
+            else
+            {
+                int height = Math.Max(0, content.ClientSize.Height - inset * 3);
+                int infoHeight = height * (view.SelectedIndex == 0 ? 57 : 36) / 100;
+                info.Bounds = new Rectangle(inset, inset, width / 3, infoHeight);
+                shelf.Bounds = new Rectangle(inset, info.Bottom + inset, width, height - infoHeight);
+            }
+            var priorRegion = content.Region;
+            var clipped = new Region(info.Bounds);
+            clipped.Union(shelf.Bounds);
+            content.Region = clipped;
+            priorRegion?.Dispose();
+        }
+        void LayoutCarousel()
+        {
+            Size viewport = shelf.ClientSize;
+            cards.Bounds = new Rectangle(0, 0, viewport.Width + SystemInformation.VerticalScrollBarWidth,
+                viewport.Height + SystemInformation.HorizontalScrollBarHeight);
+        }
+        updateBrowsingLayout = () =>
+        {
+            toolbar.Visible = !fullscreenBrowsing;
+            consoleTabsPanel.Visible = fullscreenBrowsing;
+            categoryRail.Visible = fullscreenBrowsing && categories.Controls.Count > 0;
+            trailerSettings.Visible = fullscreenBrowsing;
+            gameHeading.Visible = fullscreenBrowsing;
+            details.Visible = true;
+            info.BackColor = UseTrailerLoversLayout ? Color.FromArgb(15, 18, 25) : Color.FromArgb(22, 22, 32);
+            shelf.BackColor = UseTrailerLoversLayout ? Color.FromArgb(12, 15, 22) : Color.FromArgb(17, 19, 28);
+            favorite.Visible = artwork.Visible = !fullscreenBrowsing;
+            browsingMode.Text = browsingMode.AccessibleName = fullscreenBrowsing ? "Library tools" : "Fullscreen browsing";
+            heroLogo.Height = LibraryPixels(fullscreenBrowsing ? 66 : 88);
+            cards.WrapContents = !fullscreenBrowsing && view.SelectedIndex == 1;
+            Control actionParent = UseConsoleLayout ? info : this;
+            if (footer.Parent != actionParent)
+            {
+                actionParent.Controls.Add(footer);
+                actionParent.Controls.SetChildIndex(footer, 1);
+            }
+            heroLogo.AlignLeft = UseConsoleLayout;
+            heroLogo.Invalidate();
+            LayoutCarousel();
+            LayoutForeground();
+            SizeLibraryTiles();
+        };
+        layoutForeground = LayoutForeground;
+        content.SizeChanged += (_, _) => LayoutForeground();
+        shelf.SizeChanged += (_, _) => LayoutCarousel();
+        cards.SizeChanged += (_, _) => SizeLibraryTiles();
+        cards.Scrolled = () =>
+        {
+            if (!fullscreenBrowsing) return;
+            trailer.Stop();
+            RestoreBrowsing(true);
+        };
         view.SelectedIndexChanged += (_, _) =>
         {
-            content.RowStyles[0].Height = view.SelectedIndex == 0 ? 58 : 37;
-            content.RowStyles[1].Height = 100 - content.RowStyles[0].Height;
+            cards.WrapContents = !fullscreenBrowsing && view.SelectedIndex == 1;
+            LayoutCarousel();
+            LayoutForeground();
         };
+        Controls.Add(backdrop);
         Controls.Add(content);
-        Controls.Add(status);
         Controls.Add(footer);
+        Controls.Add(status);
         Controls.Add(toolbar);
+        categoryRail.Controls.Add(categories);
+        categoryRail.SizeChanged += (_, _) => categories.Bounds = new Rectangle(0, 0, categoryRail.ClientSize.Width + SystemInformation.VerticalScrollBarWidth,
+            categoryRail.ClientSize.Height + SystemInformation.HorizontalScrollBarHeight);
+        categories.Bounds = new Rectangle(0, 0, categoryRail.ClientSize.Width + SystemInformation.VerticalScrollBarWidth,
+            categoryRail.ClientSize.Height + SystemInformation.HorizontalScrollBarHeight);
+        Controls.Add(categoryRail);
         Controls.Add(header);
+        backdrop.SendToBack();
+        foreach (var surface in new Control[] { content, header, toolbar, status, footer })
+            surface.BackColor = Color.FromArgb(17, 19, 28);
+        content.HandleCreated += (_, _) => ApplyTrailerLayerOpacity();
+        trailerLayers = [content];
+        updateBrowsingLayout();
 
         search.TextChanged += (_, _) => ResetPage();
         platform.SelectedIndexChanged += (_, _) => ResetPage();
         view.SelectedIndexChanged += (_, _) => ResetPage();
         sort.SelectedIndexChanged += (_, _) => ResetPage();
+        source.SelectedIndexChanged += (_, _) => ResetPage();
+        installation.DropDown += (_, _) => RefreshSteamInstallation();
+        installation.SelectedIndexChanged += (_, _) =>
+        {
+            if (!RefreshSteamInstallation()) ResetPage();
+        };
         favorites.CheckedChanged += (_, _) => ResetPage();
         Shown += async (_, _) =>
         {
             Bounds = bounds;
+            updateBrowsingLayout();
+            ApplyTrailerLayerOpacity();
             RefreshPlatforms();
             Select(0, true);
+            if (AppConfig.IsNotFalse("cosmic_trailer_auto_download") && !AppConfig.Is("cosmic_trailer_recovery_queued"))
+            {
+                media.Enqueue(library.Games().Where(game => !File.Exists(library.Get(game.Path).Metadata?.LocalVideo)),
+                    AppConfig.IsNotFalse("cosmic_metadata_auto"), true, start: false);
+                AppConfig.Set("cosmic_trailer_recovery_queued", 1);
+            }
             media.ResumeWork();
-            if (AppConfig.Is("cosmic_rescan_roms")) await RescanSavedRomsAsync();
+            if (AppConfig.IsNotFalse("cosmic_rescan_roms")) await RescanSavedRomsAsync();
         };
         VisibleChanged += (_, _) =>
         {
@@ -139,6 +296,7 @@ internal sealed partial class CosmicLibraryForm : RForm
             media.Suspend(!Visible);
             if (!Visible)
             {
+                RestoreBrowsing(false);
                 artworkLoad?.Cancel();
                 heroLoad?.Cancel();
                 trailer.Stop();
@@ -146,13 +304,20 @@ internal sealed partial class CosmicLibraryForm : RForm
             }
         };
         gamepad.Tick += (_, _) => ReadController();
-        Deactivate += (_, _) => trailer.Stop();
+        Deactivate += (_, _) =>
+        {
+            RestoreBrowsing(false);
+            if (AppConfig.IsNotFalse("cosmic_trailer_stop_inactive")) trailer.Stop();
+        };
         Activated += (_, _) =>
         {
-            if (!launching && Current is { } current) trailer.Select(library.Get(current.Path).Metadata?.LocalVideo);
+            if (fullscreenBrowsing) RestoreBrowsing(true);
+            else if (!launching && !editingTrailerSettings && !trailersPaused && Current is { } current)
+                trailer.Select(library.Get(current.Path).Metadata?.LocalVideo);
         };
         FormClosed += (_, args) =>
         {
+            if (closing) return;
             closing = true;
             artworkLoad?.Cancel();
             artworkLoad?.Dispose();
@@ -163,6 +328,8 @@ internal sealed partial class CosmicLibraryForm : RForm
             libraryLifetime.Cancel();
             libraryLifetime.Dispose();
             gamepad.Dispose();
+            cinematicIdle.Dispose();
+            cinematicAnimation.Dispose();
             trailer.Dispose();
             heroLoad?.Cancel();
             heroLoad?.Dispose();
@@ -170,16 +337,51 @@ internal sealed partial class CosmicLibraryForm : RForm
             heroArt.Image?.Dispose();
             heroLogo.Image?.Dispose();
             foreach (var item in visibleGames) item.Cover.Image?.Dispose();
+            foreach (var badge in categories.Controls.OfType<Button>()) badge.Image?.Dispose();
             if (returnOnClose && args.CloseReason == CloseReason.UserClosing) returnToHud();
         };
     }
 
-    private static RButton Button(string text, Action action)
+    private static RButton Button(string text, Action action, int color = 0, bool primary = false)
     {
-        var button = new RButton { Text = text, AccessibleName = text, AutoSize = true, MinimumSize = new Size(88, 34) };
+        var button = LibraryButton(text, color, primary);
         button.Click += (_, _) => action();
         return button;
     }
+
+    private static RButton LibraryButton(string text, int color, bool primary = false)
+    {
+        Color accent = LibraryButtonColors[color];
+        return new CosmicLibraryButton(accent, primary)
+        {
+            Text = text, AccessibleName = text, AutoSize = true, BorderRadius = 14,
+            MinimumSize = new Size(primary ? 145 : 108, primary ? 54 : 47),
+            Margin = new Padding(5, 2, 5, 2), Padding = new Padding(10, 0, 10, 0),
+            BorderColor = accent, Font = primary ? LibraryPrimaryFont : LibraryCommandFont
+        };
+    }
+
+    private static readonly Font LibraryCommandFont = new("Segoe UI", 10.5f, FontStyle.Regular);
+    private static readonly Font LibraryPrimaryFont = new("Segoe UI", 12f, FontStyle.Bold);
+
+    private sealed class CosmicLibraryButton(Color accent, bool primary) : RButton
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color outline = Enabled && (primary || Focused) ? accent : RButton.Shift(accent, Color.FromArgb(45, 48, 65), .22f);
+            Color surface = primary && Enabled ? Color.FromArgb(14, 57, 64) : Color.FromArgb(26, 29, 42);
+            if (BackColor != surface) BackColor = surface;
+            if (ForeColor != Color.White) ForeColor = Color.White;
+            if (FlatAppearance.BorderColor != outline) FlatAppearance.BorderColor = outline;
+            base.OnPaint(e);
+        }
+    }
+
+    private static readonly Color[] LibraryButtonColors =
+    [
+        CosmicAccents[0], CosmicAccents[1], CosmicAccents[2], CosmicAccents[3], CosmicAccents[4],
+        Color.FromArgb(101, 198, 255), Color.FromArgb(255, 183, 112), Color.FromArgb(245, 125, 153)
+    ];
 
     private void RefreshPlatforms()
     {
@@ -192,6 +394,7 @@ internal sealed partial class CosmicLibraryForm : RForm
         platform.SelectedItem = before;
         if (platform.SelectedIndex < 0) platform.SelectedIndex = 0;
         building = false;
+        RefreshCategoryRail();
         ResetPage();
     }
 
@@ -202,11 +405,56 @@ internal sealed partial class CosmicLibraryForm : RForm
         var games = library.Games().Where(game =>
             game.Name.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) &&
             (platform.SelectedIndex <= 0 || library.Get(game.Path).Platform == (string?)platform.SelectedItem) &&
-            (!favorites.Checked || library.Get(game.Path).Favorite));
-        matching = sort.SelectedIndex == 1
+            (!(favorites.Checked || consoleView == ConsoleView.Favorites) || library.Get(game.Path).Favorite) &&
+            (consoleView != ConsoleView.Recent || library.Get(game.Path).LastPlayed.HasValue) &&
+            (collection.Length == 0 || (library.Get(game.Path).Collections ?? []).Contains(collection, StringComparer.OrdinalIgnoreCase)) &&
+            (source.SelectedIndex == 0 || source.SelectedIndex == GameSource(game)) &&
+            (installation.SelectedIndex == 0 || installation.SelectedIndex == InstallationStatus(game)));
+        matching = sort.SelectedIndex == 1 || consoleView == ConsoleView.Recent
             ? games.OrderByDescending(game => library.Get(game.Path).LastPlayed).ThenBy(game => game.Name).ToArray()
             : games.OrderBy(game => game.Name).ToArray();
         Render();
+    }
+
+    private bool RefreshSteamInstallation()
+    {
+        try
+        {
+            var current = LibraryImport.ScanSteam(CancellationToken.None)
+                .Select(game => game.Game.SteamAppId!.Value).ToHashSet();
+            if (installedSteamGames.SetEquals(current)) return false;
+            installedSteamGames = current;
+            if (installation.SelectedIndex != 0) ResetPage();
+            return installation.SelectedIndex != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.WriteLine("Steam installation scan failed: " + ex.Message);
+            return false;
+        }
+    }
+
+    private static int GameSource(LibraryGame game)
+    {
+        if (game.SteamIdentity.HasValue) return 1;
+        if (game.Actions?.Any(action => action.Kind == LibraryActionKind.Emulator) == true) return 3;
+        if (Path.IsPathFullyQualified(game.Path) ||
+            game.Actions?.Any(action => action.Kind is LibraryActionKind.Executable or LibraryActionKind.Shortcut) == true) return 2;
+        return 4;
+    }
+
+    private int InstallationStatus(LibraryGame game)
+    {
+        if (game.SteamIdentity is int id) return installedSteamGames.Contains(id) ? 1 : 2;
+        var files = LibraryLauncher.Actions(game).Select(action => action.Kind switch
+        {
+            LibraryActionKind.Emulator => action.Rom,
+            LibraryActionKind.Executable or LibraryActionKind.Shortcut => action.Target,
+            _ => null
+        }).Where(path => !string.IsNullOrEmpty(path)).ToArray();
+        if (files.Length != 0) return files.Any(File.Exists) ? 1 : 2;
+        if (Path.IsPathFullyQualified(game.Path)) return File.Exists(game.Path) ? 1 : 2;
+        return 3;
     }
 
     private void ChangePage(int direction, bool selectLast = false)
@@ -231,17 +479,16 @@ internal sealed partial class CosmicLibraryForm : RForm
             item.Button.Parent?.Dispose();
         }
         visibleGames.Clear();
-        cards.WrapContents = view.SelectedIndex == 1;
+        cards.WrapContents = !fullscreenBrowsing && view.SelectedIndex == 1;
         cards.FlowDirection = FlowDirection.LeftToRight;
         foreach (var game in matching.Skip(page * PageSize).Take(PageSize))
         {
             int index = visibleGames.Count;
-            int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96d);
-            int height = Math.Clamp(cards.ClientSize.Height - Scale(39), Scale(115), Scale(285));
-            var tile = new Panel { Width = height * 2 / 3, Height = height, Margin = new Padding(Scale(6)), Padding = new Padding(Scale(3)),
+            var tile = new LibraryCoverTile { Margin = new Padding(LibraryPixels(6)), Padding = new Padding(LibraryPixels(3)),
                 BackColor = Color.FromArgb(33, 34, 50) };
-            var image = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
-            var button = new RButton { Dock = DockStyle.Bottom, Text = game.Name, AccessibleName = game.Name, Height = Scale(34) };
+            var image = new LibraryBackdrop { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, FillFrame = UseConsoleLayout };
+            var button = new RButton { Dock = DockStyle.Bottom, Text = game.Name, AccessibleName = game.Name,
+                AutoEllipsis = true, Height = LibraryPixels(34) };
             button.Click += (_, _) => Select(index, true);
             button.Enter += (_, _) => Select(index, false);
             image.Click += (_, _) => Select(index, true);
@@ -259,6 +506,7 @@ internal sealed partial class CosmicLibraryForm : RForm
             visibleGames.Add((game, button, image));
         }
         cards.ResumeLayout();
+        SizeLibraryTiles();
         previous.Enabled = page > 0;
         next.Enabled = (page + 1) * PageSize < matching.Count;
         Select(0, false);
@@ -295,7 +543,7 @@ internal sealed partial class CosmicLibraryForm : RForm
         }
         selected = index >= 0 && index < visibleGames.Count ? index : -1;
         var game = Current;
-        favorite.Enabled = artwork.Enabled = game != null && !launching;
+        gameHub.Enabled = favorite.Enabled = artwork.Enabled = game != null && !launching;
         play.Enabled = game != null && !launching && LibraryLauncher.Actions(game).Count > 0;
         if (game == null)
         {
@@ -303,10 +551,13 @@ internal sealed partial class CosmicLibraryForm : RForm
             trailer.Stop();
             UpdateHeroArt(null);
             ReplaceImage(heroLogo, null);
+            heroLogo.Hide();
+            gameHeading.Text = "";
             details.Text = "No games match this view.";
             return;
         }
         var item = visibleGames[selected];
+        if (fullscreenBrowsing && prior != selected) SizeLibraryTiles();
         item.Button.BorderColor = CosmicAccent;
         item.Button.Activated = true;
         item.Button.Parent.BackColor = CosmicAccent;
@@ -316,22 +567,34 @@ internal sealed partial class CosmicLibraryForm : RForm
             cards.ScrollControlIntoView(item.Button.Parent);
         }
         var state = library.Get(game.Path);
+        if (fullscreenBrowsing && (focus || prior != selected))
+        {
+            trailer.Stop();
+            RestoreBrowsing(true);
+        }
         if (prior != selected || !focus)
         {
             heroLoad?.Cancel();
             heroLoad?.Dispose();
             heroLoad = new CancellationTokenSource();
             ReplaceImage(heroLogo, null);
+            heroLogo.Hide();
             UpdateHeroArt(item.Cover.Image);
             _ = LoadHeroAsync(game.Path, heroLoad.Token);
-            if (!launching && ContainsFocus) trailer.Select(state.Metadata?.LocalVideo);
+            if (!fullscreenBrowsing && !launching && !trailersPaused && ContainsFocus) trailer.Select(state.Metadata?.LocalVideo);
         }
+        UpdateTrailerAction();
         favorite.Text = state.Favorite ? "Remove favorite" : "Favorite";
         string last = state.LastPlayed?.ToLocalTime().ToString("g") ?? "Never";
-        details.Text = $"{game.Name}\n\n{state.Platform}\nLast played: {last}\nPlaytime: {TimeSpan.FromSeconds(state.PlayedSeconds):g}";
+        gameHeading.Text = game.Name;
+        details.Text = fullscreenBrowsing
+            ? $"{state.Platform}  ·  {TimeSpan.FromSeconds(state.PlayedSeconds):g} played"
+            : $"{game.Name}\n\n{state.Platform}\nLast played: {last}\nPlaytime: {TimeSpan.FromSeconds(state.PlayedSeconds):g}";
         if (state.Metadata is { } metadata)
             details.Text += $"\n\n{metadata.Genres}\n{metadata.Released}\n{metadata.Developers}\n\n{metadata.Description}";
-        status.Text = $"{matching.Count} games · D-pad Browse · A Confirm · B Return · X Media · Y Game options";
+        status.Text = fullscreenBrowsing
+            ? $"{(collection.Length == 0 ? "" : collection + " · ")}{matching.Count} games · LB/RB Switch view · A Game details · B Return · X Media · Y Options"
+            : $"{matching.Count} games · A Play · B Return · X Media · Y Options · F11 View";
     }
 
     private void UpdateHeroArt(Image? cover)
@@ -356,7 +619,11 @@ internal sealed partial class CosmicLibraryForm : RForm
             ReplaceImage(heroArt, background);
             var logo = await CosmicArtwork.ReadThumbnailAsync(path, CosmicArtwork.Kind.Logo, 480, token);
             if (token.IsCancellationRequested) logo?.Dispose();
-            else ReplaceImage(heroLogo, logo);
+            else
+            {
+                ReplaceImage(heroLogo, logo);
+                heroLogo.Visible = logo != null;
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { Logger.WriteLine("Library showcase: " + ex.GetType().Name); }
@@ -367,7 +634,7 @@ internal sealed partial class CosmicLibraryForm : RForm
         if (Current is not { } game) return;
         var state = library.Get(game.Path);
         library.Save(game.Path, state with { Favorite = !state.Favorite });
-        if (favorites.Checked) ResetPage();
+        if (favorites.Checked || consoleView == ConsoleView.Favorites) ResetPage();
         else Select(selected, false);
     }
 
@@ -376,6 +643,11 @@ internal sealed partial class CosmicLibraryForm : RForm
         using var picker = new OpenFileDialog { Filter = "Windows executables (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true };
         if (LibraryDialog.ShowPicker(this, picker) != DialogResult.OK) return;
         var imported = library.Import([new LibraryGame(picker.FileName, null, null)]);
+        if (imported.Count == 0)
+        {
+            status.Text = "That game is already in your library.";
+            return;
+        }
         QueueImported(imported);
         RefreshPlatforms();
     }
@@ -419,7 +691,7 @@ internal sealed partial class CosmicLibraryForm : RForm
         {
             var candidates = await Task.Run(() => LibraryImport.SavedScans()
                 .Where(scan => File.Exists(scan.Emulator) && Directory.Exists(scan.RomDirectory))
-                .SelectMany(scan => LibraryImport.ScanRoms(scan, token)).Take(3000).ToArray(), token);
+                .SelectMany(scan => LibraryImport.ScanRoms(scan, token)).ToArray(), token);
             if (!IsDisposed && !token.IsCancellationRequested && candidates.Length > 0)
                 await ImportGamesAsync(candidates);
         }
@@ -429,7 +701,17 @@ internal sealed partial class CosmicLibraryForm : RForm
 
     private async Task ImportGamesAsync(IEnumerable<ImportedGame> candidates)
     {
-        var selected = candidates.DistinctBy(item => item.Game.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+        var token = libraryLifetime.Token;
+        var requested = candidates.ToArray();
+        var existing = library.Games().ToArray();
+        ImportedGame[] selected;
+        try
+        {
+            status.Text = "Checking for duplicate games…";
+            selected = await Task.Run(() => RomDuplicates.SkipCopies(requested, existing, token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        if (IsDisposed || token.IsCancellationRequested) return;
         var formats = selected.ToDictionary(item => item.Game.Path, StringComparer.OrdinalIgnoreCase);
         var imported = library.Import(selected.Select(item => item.Game));
         foreach (var game in imported)
@@ -441,7 +723,6 @@ internal sealed partial class CosmicLibraryForm : RForm
         QueueImported(imported, start: false);
         RefreshPlatforms();
         status.Text = imported.Count > 0 ? $"Imported {imported.Count} games." : "No new games to import.";
-        var token = libraryLifetime.Token;
         foreach (var game in imported)
         {
             var item = formats[game.Path];
@@ -483,7 +764,7 @@ internal sealed partial class CosmicLibraryForm : RForm
             if (File.Exists(CosmicArtwork.Slots(game.Path, kind))) continue;
             try
             {
-                foreach (var choice in await CosmicArtwork.SearchAsync(game.Path, game.Name, kind, true, token))
+                foreach (var choice in await CosmicArtwork.SearchAsync(game.MetadataIdentity, game.Name, kind, true, token))
                 {
                     try
                     {
@@ -552,6 +833,8 @@ internal sealed partial class CosmicLibraryForm : RForm
                 return;
             }
             await observed.WaitForExitAsync(token);
+            if (action.Kind == LibraryActionKind.Emulator && observed.ExitCode != 0)
+                throw new InvalidOperationException($"{action.Name} exited with code {observed.ExitCode}. Check the emulator's setup and support for this game.");
             library.MarkPlayed(game.Path, watch.Elapsed);
             if (!closing && !IsDisposed)
             {
@@ -607,17 +890,27 @@ internal sealed partial class CosmicLibraryForm : RForm
             if (ActiveControl is ComboBox { DroppedDown: true } dropdown) dropdown.DroppedDown = false;
             else Close();
         }
-        else if ((pressed & 0x4000) != 0) mediaButton.PerformClick();
+        else if ((pressed & 0x0300) != 0 && BrowseConsoleTab((pressed & 0x0100) != 0 ? -1 : 1)) return;
+        else if ((pressed & 0x4000) != 0)
+        {
+            var anchor = fullscreenBrowsing ? browsingMode : mediaButton;
+            libraryMenu.Show(anchor, new Point(0, anchor.Height));
+        }
         else if ((pressed & 0x0010) != 0)
         {
-            if (cards.ContainsFocus) platform.Focus();
+            if (fullscreenBrowsing) { ToggleBrowsingMode(); platform.Focus(); }
+            else if (cards.ContainsFocus) platform.Focus();
             else Select(selected, true);
         }
         else if ((pressed & 0x8000) != 0 && Current is { } game)
             ShowGameMenu(game, visibleGames[selected].Button, Point.Empty);
         else if ((pressed & 0x1000) != 0)
         {
-            if (cards.ContainsFocus) _ = LaunchSelectedAsync();
+            if (cards.ContainsFocus)
+            {
+                if (fullscreenBrowsing) OpenGameHub();
+                else _ = LaunchSelectedAsync();
+            }
             else if (ActiveControl is IButtonControl button) button.PerformClick();
             else if (ActiveControl is ComboBox combo) combo.DroppedDown = !combo.DroppedDown;
             else if (ActiveControl is CheckBox check) check.Checked = !check.Checked;
@@ -630,7 +923,17 @@ internal sealed partial class CosmicLibraryForm : RForm
             if (direction == heldDirection && time < nextRepeat) return;
             nextRepeat = time + (direction == heldDirection ? 130 : 350);
             heldDirection = direction;
-            if (!cards.ContainsFocus && selected >= 0)
+            if (fullscreenBrowsing && cinematicProgress != 0)
+            {
+                trailer.Stop();
+                RestoreBrowsing(true);
+            }
+            if (fullscreenBrowsing && cards.ContainsFocus)
+            {
+                if (direction == 1) { addGame.Focus(); return; }
+                if (direction == 2) { (play.Enabled ? play : browsingMode).Focus(); return; }
+            }
+            if (!cards.ContainsFocus)
             {
                 bool forward = (direction & 0x0005) == 0;
                 if (ActiveControl is ComboBox { DroppedDown: true } combo && combo.Items.Count > 0)
@@ -650,21 +953,32 @@ internal sealed partial class CosmicLibraryForm : RForm
     private void MoveSelection(int delta)
     {
         int index = selected + delta;
-        if (index >= visibleGames.Count && next.Enabled) ChangePage(1);
-        else if (index < 0 && previous.Enabled) ChangePage(-1, true);
+            if (index >= visibleGames.Count && next.Enabled) ChangePage(1);
+            else if (index < 0 && previous.Enabled) ChangePage(-1, true);
         else if (visibleGames.Count > 0) Select(Math.Clamp(index, 0, visibleGames.Count - 1), true);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keys)
     {
+        if (keys == Keys.F11) { ToggleBrowsingMode(); return true; }
         if (keys == Keys.Escape && ActiveControl is not ComboBox { DroppedDown: true }) { Close(); return true; }
+        if (fullscreenBrowsing && cinematicProgress != 0 && keys is Keys.Tab or Keys.Up or Keys.Down or Keys.Left or Keys.Right)
+        {
+            trailer.Stop();
+            RestoreBrowsing(true);
+        }
         if (cards.ContainsFocus)
         {
             if (keys == Keys.Left) { MoveSelection(-1); return true; }
             if (keys == Keys.Right) { MoveSelection(1); return true; }
             if (keys == Keys.Up) { MoveSelection(-Columns); return true; }
             if (keys == Keys.Down) { MoveSelection(Columns); return true; }
-            if (keys == Keys.Enter && Current != null) { _ = LaunchSelectedAsync(); return true; }
+            if (keys == Keys.Enter && Current != null)
+            {
+                if (fullscreenBrowsing) OpenGameHub();
+                else _ = LaunchSelectedAsync();
+                return true;
+            }
         }
         return base.ProcessCmdKey(ref msg, keys);
     }

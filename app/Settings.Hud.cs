@@ -577,8 +577,9 @@ namespace GHelper
                 var scroll = viewport.AutoScrollPosition;
                 var visibleCards = new List<(Control Surface, int Height)>();
                 var ordered = performance ? OrderedPerformanceCards() : hudCards.Where(card => card.Page == hudPage);
-                var eligible = ordered.Where(card => !performance || hudFilter == HudFilter.All ||
-                    (EffectiveHudFilter(card.Id, card.Filter) & hudFilter) != 0).ToArray();
+                var eligible = ordered.Where(card => card.Id != "section:Spotify" || AppConfig.IsNotFalse("cosmic_spotify_widget"))
+                    .Where(card => !performance || hudFilter == HudFilter.All ||
+                        (EffectiveHudFilter(card.Id, card.Filter) & hudFilter) != 0).ToArray();
                 int overviewRows = Math.Max(1, (eligible.Length + 1) / 2);
                 int compactHeight = Math.Clamp((viewport.ClientSize.Height - gap) / overviewRows - gap,
                     HudPixels(29), HudPixels(42));

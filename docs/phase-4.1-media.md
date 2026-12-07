@@ -2,6 +2,10 @@
 
 The library's **Media and metadata** menu manages the download queue and its settings. Automatic metadata lookup and matching trailer jobs are enabled for new imports. Automatic media tool installation and updates are opt-in. The manual update command installs missing tools and checks installed versions.
 
+Open **Trailer Settings** from the fullscreen library or from **Settings → Library and media**. Cached trailers can play behind the translucent library panels as you browse. The Trailer Settings tab controls autoplay, sound, volume, looping, selection delay, background dimming, panel opacity, playback when the library loses focus, and battery behavior. Download quality, storage, provider credentials, and tool maintenance have their own tabs. The player stops when you leave the library or launch a game.
+
+**Fullscreen browsing** puts the selected game's background behind a compact horizontal cover shelf at the bottom. Select **Library tools** to show the filters, grid view, and import tools. **F11** switches between the layouts. The presentation takes inspiration from [TrailerLovers for Playnite](https://github.com/blooderscrew1/TrailerLovers).
+
 The queue stores pending requests across restarts. Pause stops the current request and retains it. Retry restarts failed requests. An interrupted transfer restarts from the beginning. WinXotic fills missing artwork and metadata fields and keeps existing local trailers unless a replacement is selected.
 
 The automatic trailer search uses public Steam store records and exact local Steam title or installation matches. It can cache direct MP4s and public H.264 adaptive manifests. Publisher MP4 and authorized YouTube links can be supplied manually, and local MP4, M4V, and WMV files can be imported. The search dialog opens the Steam page for preview or a browser search if a match is unavailable. An unmatched game still displays its available artwork.

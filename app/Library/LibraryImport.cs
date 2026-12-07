@@ -20,12 +20,16 @@ internal sealed record EmulatorScan(string Name, string Emulator, string Working
 internal static class LibraryImport
 {
     private const string ScanKey = "phase4_emulator_scans";
+    private static readonly Regex DiscNumber = new(
+        @"^(?<title>.+?)\s*[\(\[]\s*(?:disc|disk)\s*(?<number>[1-9]\d?)\s*[\)\]]$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal static EmulatorScan[] SavedScans() =>
         JsonSerializer.Deserialize<EmulatorScan[]>(AppConfig.GetString(ScanKey, "[]")) ?? [];
 
     internal static void SaveScan(EmulatorScan scan) => AppConfig.Set(ScanKey, JsonSerializer.Serialize(
-        SavedScans().Where(item => !item.Name.Equals(scan.Name, StringComparison.OrdinalIgnoreCase)).Append(scan)));
+        SavedScans().Where(item => !item.Emulator.Equals(scan.Emulator, StringComparison.OrdinalIgnoreCase) ||
+            !item.RomDirectory.Equals(scan.RomDirectory, StringComparison.OrdinalIgnoreCase)).Append(scan)));
 
     private static readonly EnumerationOptions Options = new()
     { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -42,38 +46,89 @@ internal static class LibraryImport
         }
     }
 
-    internal static IEnumerable<ImportedGame> ScanRoms(EmulatorScan scan, CancellationToken ct)
+    internal static IEnumerable<ImportedGame> ScanRoms(EmulatorScan scan, CancellationToken ct) => ScanRoms(scan, ct, null);
+
+    internal static IEnumerable<ImportedGame> ScanRoms(EmulatorScan scan, CancellationToken ct, IProgress<int>? progress)
     {
         var extensions = scan.Extensions.Split([';', ',', ' '], StringSplitOptions.RemoveEmptyEntries)
             .Select(ext => "." + ext.TrimStart('.')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int examined = 0;
         var files = Directory.EnumerateFiles(scan.RomDirectory, "*", Options).Where(path =>
         {
             ct.ThrowIfCancellationRequested();
-            return extensions.Contains(Path.GetExtension(path));
+            if (++examined % 100 == 0) progress?.Report(examined);
+            return extensions.Contains(Path.GetExtension(path)) && EmulatorProfiles.IsGameFile(scan, path);
         }).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var discs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cue in files.Where(path => Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase)))
+            foreach (var line in File.ReadLines(cue))
+            {
+                ct.ThrowIfCancellationRequested();
+                var match = Regex.Match(line, @"^\s*FILE\s+""([^""]+)""\s", RegexOptions.IgnoreCase);
+                if (match.Success) AddDisc(cue, match.Groups[1].Value);
+            }
         foreach (var playlist in files.Where(path => Path.GetExtension(path).Equals(".m3u", StringComparison.OrdinalIgnoreCase)))
         {
             ct.ThrowIfCancellationRequested();
             foreach (var line in File.ReadLines(playlist).Select(line => line.Trim()).Where(line => line.Length > 0 && !line.StartsWith('#')))
             {
-                if (Path.IsPathRooted(line)) continue;
-                var disc = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(playlist)!, line));
-                if (files.Contains(disc) && !Path.GetExtension(disc).Equals(".m3u", StringComparison.OrdinalIgnoreCase)) discs.Add(disc);
+                AddDisc(playlist, line);
             }
         }
-        foreach (var path in files.Except(discs, StringComparer.OrdinalIgnoreCase))
+        var bootFiles = files.Except(discs, StringComparer.OrdinalIgnoreCase).ToArray();
+        var numbered = bootFiles.Select(path => (Path: path, Match: DiscNumber.Match(Path.GetFileNameWithoutExtension(path))))
+            .Where(item => item.Match.Success)
+            .GroupBy(item => Path.Combine(Path.GetDirectoryName(item.Path)!, item.Match.Groups["title"].Value),
+                StringComparer.OrdinalIgnoreCase);
+        foreach (var group in numbered)
         {
             ct.ThrowIfCancellationRequested();
-            yield return new(new LibraryGame(path, null, Path.GetFileNameWithoutExtension(path),
-                [new(scan.Name, LibraryActionKind.Emulator, scan.Emulator, scan.Arguments, scan.WorkingDirectory, path)]), scan.Platform);
+            var set = group.Select(item => (item.Path, Number: int.Parse(item.Match.Groups["number"].Value)))
+                .OrderBy(item => item.Number).ToArray();
+            if (set.Length < 2 || set.Where((item, index) => item.Number != index + 1).Any()) continue;
+            var platform = EmulatorProfiles.Platform(scan, set[0].Path);
+            if (set.Any(item => EmulatorProfiles.Platform(scan, item.Path) != platform)) continue;
+            foreach (var item in set) discs.Add(item.Path);
+            yield return new(new LibraryGame(set[0].Path, null, Path.GetFileName(group.Key),
+                set.Select(item => Launch($"Disc {item.Number}", item.Path)).ToArray()), platform);
+        }
+        foreach (var path in bootFiles.Where(path => !discs.Contains(path)))
+        {
+            ct.ThrowIfCancellationRequested();
+            string title = Path.GetFileNameWithoutExtension(path);
+            if (title.Equals("default", StringComparison.OrdinalIgnoreCase) || title.Equals("EBOOT", StringComparison.OrdinalIgnoreCase))
+                title = Path.GetFileName(Path.GetDirectoryName(path)!);
+            yield return new(new LibraryGame(path, null, title,
+                [Launch(scan.Name, path)]),
+                EmulatorProfiles.Platform(scan, path));
+        }
+
+        LibraryAction Launch(string name, string path) =>
+            new(name, LibraryActionKind.Emulator, scan.Emulator, scan.Arguments, scan.WorkingDirectory, path);
+
+        void AddDisc(string index, string relative)
+        {
+            if (Path.IsPathRooted(relative)) return;
+            try
+            {
+                string disc = Path.GetFullPath(relative, Path.GetDirectoryName(index)!);
+                if (files.Contains(disc) && !Path.GetExtension(disc).Equals(".m3u", StringComparison.OrdinalIgnoreCase)) discs.Add(disc);
+            }
+            catch (ArgumentException) { }
         }
     }
 
     internal static IEnumerable<ImportedGame> ScanSteam(CancellationToken ct)
     {
-        if (Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) is not string root) yield break;
+        var root = new[]
+        {
+            Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string,
+            Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string,
+            Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Valve\Steam", "InstallPath", null) as string
+        }.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(Path.Combine(path, "steamapps")));
+        if (root is null) yield break;
         var libraries = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
+        var appIds = new HashSet<int>();
         string list = Path.Combine(root, "steamapps", "libraryfolders.vdf");
         if (File.Exists(list))
             foreach (Match match in Regex.Matches(File.ReadAllText(list), """" "path"\s*"([^"]+)" """".Trim()))
@@ -85,9 +140,9 @@ internal static class LibraryImport
             string manifest = File.ReadAllText(entry);
             string Field(string key) => Regex.Match(manifest, $"\"{key}\"\\s*\"([^\"]+)\"").Groups[1].Value;
             string name = Field("name");
-            if (!uint.TryParse(Field("appid"), out uint id) || name.Length == 0) continue;
+            if (!int.TryParse(Field("appid"), out int id) || id <= 0 || id == 228980 || name.Length == 0 || !appIds.Add(id)) continue;
             string uri = "steam://rungameid/" + id;
-            yield return new(new LibraryGame(uri, null, name, [new("Steam", LibraryActionKind.Storefront, uri)]));
+            yield return new(new LibraryGame(uri, null, name, [new("Steam", LibraryActionKind.Storefront, uri)], id));
         }
     }
 

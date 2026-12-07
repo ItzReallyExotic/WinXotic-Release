@@ -77,6 +77,18 @@ internal static class CosmicArtwork
             if (string.IsNullOrWhiteSpace(root)) return new List<Choice>();
             return FindSteamGames(root, executable, query, exact, ct).Select(game => SteamChoice(root, game, kind)).ToList();
         }, ct).ConfigureAwait(false);
+        if (SteamId(executable) is int steamId && choices.All(choice => !Path.IsPathFullyQualified(choice.Source)))
+        {
+            try
+            {
+                if (await ReadSteamArtworkAsync(steamId, query, kind, ct).ConfigureAwait(false) is { } current)
+                    choices.Insert(0, current);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or JsonException or TaskCanceledException)
+            {
+                Logger.WriteLine("Steam artwork lookup: " + ex.GetType().Name);
+            }
+        }
         if (!HasProviderKey) return choices;
 
         string key = Environment.GetEnvironmentVariable("STEAMGRIDDB_API_KEY")!.Trim();
@@ -105,6 +117,30 @@ internal static class CosmicArtwork
             }
         }
         return choices;
+    }
+
+    private static async Task<Choice?> ReadSteamArtworkAsync(int id, string title, Kind kind, CancellationToken token)
+    {
+        string request = JsonSerializer.Serialize(new
+        {
+            ids = new[] { new { appid = id } },
+            data_request = new { include_assets = true },
+            context = new { language = "english", country_code = "US" }
+        });
+        string endpoint = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + Uri.EscapeDataString(request);
+        using var response = await Client.GetAsync(endpoint, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+        if (!body.RootElement.TryGetProperty("response", out var result) ||
+            !result.TryGetProperty("store_items", out var games) ||
+            games.GetArrayLength() == 0 || !games[0].TryGetProperty("assets", out var assets)) return null;
+        string field = kind switch { Kind.Cover => "library_capsule", Kind.Banner => "library_hero", _ => "library_logo" };
+        if (!assets.TryGetProperty(field, out var image) || !assets.TryGetProperty("asset_url_format", out var format)) return null;
+        string? filename = image.GetString();
+        string? template = format.GetString();
+        if (string.IsNullOrWhiteSpace(filename) || template?.StartsWith($"steam/apps/{id}/", StringComparison.Ordinal) != true) return null;
+        string url = "https://shared.akamai.steamstatic.com/store_item_assets/" + template.Replace("${FILENAME}", filename);
+        return new Choice($"{title} · Steam", url);
     }
 
     internal static async Task<Image> PreviewAsync(Choice choice, CancellationToken ct)

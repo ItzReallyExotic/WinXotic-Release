@@ -16,6 +16,7 @@ namespace GHelper.UI
         private int borderSize = 5;
 
         private int borderRadius = 5;
+        private (Size Size, int Radius) regionShape;
         public int BorderRadius
         {
             get { return borderRadius; }
@@ -123,7 +124,12 @@ namespace GHelper.UI
             using (Pen penSurface = new Pen(Parent.BackColor, border))
             {
                 pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                Region = new Region(pathSurface);
+                var shape = (ClientSize, radius + border);
+                if (regionShape != shape)
+                {
+                    Region = new Region(pathSurface);
+                    regionShape = shape;
+                }
                 pevent.Graphics.DrawPath(penSurface, pathSurface);
 
                 bool drawActive = Enabled && !Borderless && activated && borderColor.A > 0;

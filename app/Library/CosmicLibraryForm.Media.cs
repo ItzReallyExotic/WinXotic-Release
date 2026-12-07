@@ -26,12 +26,7 @@ internal sealed partial class CosmicLibraryForm
     private ContextMenuStrip MediaMenu()
     {
         var menu = NewMenu();
-        AddOption(menu, "Library settings", () =>
-        {
-            trailer.Stop();
-            LibraryTrailer.Configure(this);
-            if (!IsDisposed) Select(selected, false);
-        });
+        AddOption(menu, "Library settings", () => OpenMediaSettings(false));
         AddOption(menu, "Download all missing trailers", () => media.Enqueue(library.Games(), false, true));
         AddOption(menu, "Download trailers for selected games", () => media.Enqueue(
             markedGames.Count > 0 ? library.Games().Where(game => markedGames.Contains(game.Path)) :
@@ -50,6 +45,9 @@ internal sealed partial class CosmicLibraryForm
         gameMenu?.Dispose();
         var menu = NewMenu();
         gameMenu = menu;
+        AddOption(menu, "Game artwork", EditArtwork);
+        AddOption(menu, "Toggle favorite", ToggleFavorite);
+        AddOption(menu, "Manage collections", EditCollections);
         AddOption(menu, "Launch actions", EditActions);
         AddOption(menu, "Edit metadata", EditMetadata);
         AddOption(menu, "Change platform", EditPlatform);
@@ -106,8 +104,10 @@ internal sealed partial class CosmicLibraryForm
         dialog.FormClosed += (_, _) => operation.Cancel();
         var message = new Label { Text = "Checking for an official Steam match…", Dock = DockStyle.Top, Height = 30 };
         var results = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Official Steam trailers", IntegralHeight = false };
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(0, 7, 0, 0) };
-        var use = new RButton { Text = "Use selected trailer", AutoSize = true, DialogResult = DialogResult.OK, Enabled = false };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
+        var use = LibraryButton("Use selected trailer", 0, primary: true);
+        use.DialogResult = DialogResult.OK;
+        use.Enabled = false;
         var preview = Button("Preview on Steam", () =>
         {
             if (results.SelectedItem is not LibraryMetadataProviders.SteamTrailer item) return;
@@ -119,12 +119,13 @@ internal sealed partial class CosmicLibraryForm
         });
         preview.Enabled = false;
         results.SelectedIndexChanged += (_, _) => preview.Enabled = use.Enabled = results.SelectedIndex >= 0;
-        buttons.Controls.AddRange([use, preview, Button("Search web", () => OpenTrailerSearch(game)),
-            new RButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel }]);
+        buttons.Controls.AddRange([use, preview, Button("Search web", () => OpenTrailerSearch(game), 5),
+            Button("Cancel", () => dialog.DialogResult = DialogResult.Cancel, 7)]);
         dialog.Controls.Add(results);
         dialog.Controls.Add(message);
         dialog.Controls.Add(buttons);
         dialog.AcceptButton = use;
+        dialog.ApplyTrailerChrome();
         dialog.Shown += async (_, _) =>
         {
             var token = operation.Token;
@@ -147,22 +148,23 @@ internal sealed partial class CosmicLibraryForm
     {
         using var dialog = new LibraryDialog
         {
-            Text = replace ? "Replace trailer" : "Add trailer URL", ClientSize = new Size(540, 115),
+            Text = replace ? "Replace trailer" : "Add trailer URL", ClientSize = new Size(580, 142),
             Padding = new Padding(12), FormBorderStyle = FormBorderStyle.FixedDialog
         };
         var url = new TextBox { Dock = DockStyle.Top, AccessibleName = "Authorized HTTPS trailer URL" };
         var note = new Label { Text = "Enter an HTTPS link for a video you have permission to download.", Dock = DockStyle.Top, Height = 24 };
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38 };
-        var download = new RButton { Text = "Queue download", AutoSize = true, DialogResult = DialogResult.OK };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
+        var download = Button("Queue download", () => dialog.DialogResult = DialogResult.OK, 0, primary: true);
         buttons.Controls.Add(download);
         if (replace) buttons.Controls.Add(Button("Choose a local video", () => dialog.DialogResult = DialogResult.Retry));
-        var cancel = new RButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var cancel = Button("Cancel", () => dialog.DialogResult = DialogResult.Cancel, 7);
         buttons.Controls.Add(cancel);
         dialog.Controls.Add(url);
         dialog.Controls.Add(note);
         dialog.Controls.Add(buttons);
         dialog.AcceptButton = download;
         dialog.CancelButton = cancel;
+        dialog.ApplyTrailerChrome();
         var result = dialog.ShowDialog(this);
         if (result == DialogResult.Retry) { _ = ImportVideoAsync(game); return; }
         if (result != DialogResult.OK) return;

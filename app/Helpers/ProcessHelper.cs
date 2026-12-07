@@ -97,7 +97,14 @@ namespace GHelper.Helpers
             }
 
             if (exitEvent != null)
-                ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => Application.Exit(), null, Timeout.Infinite, true);
+            {
+                var ui = SynchronizationContext.Current as WindowsFormsSynchronizationContext;
+                ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) =>
+                {
+                    if (ui != null) ui.Post(_ => Application.Exit(), null);
+                    else Application.Exit();
+                }, null, Timeout.Infinite, true);
+            }
         }
 
         public static bool IsUserAdministrator()

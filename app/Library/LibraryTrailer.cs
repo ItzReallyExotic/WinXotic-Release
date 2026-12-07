@@ -11,7 +11,11 @@ internal sealed class LibraryTrailer : IDisposable
     private readonly System.Windows.Forms.Timer health = new() { Interval = 200 };
     private PlayerHost? host;
     private string? pending;
+    private string? playingPath;
     private int startupTicks;
+    private bool playbackConfigured;
+    internal bool HasRequest => pending != null || host != null;
+    internal event Action? StateChanged;
 
     internal LibraryTrailer(Panel surface, PictureBox fallback)
     {
@@ -27,9 +31,14 @@ internal sealed class LibraryTrailer : IDisposable
             if (host == null) { health.Stop(); return; }
             try
             {
-                if (host.HasError || (!host.Playing && ++startupTicks >= 40)) Stop();
+                if (host.HasError || host.Ended || (!host.Playing && ++startupTicks >= 40)) Stop();
                 else if (host.Playing)
                 {
+                    if (!playbackConfigured)
+                    {
+                        host.ApplyPreferences();
+                        playbackConfigured = true;
+                    }
                     startupTicks = 0;
                     fallback.Visible = false;
                 }
@@ -41,19 +50,38 @@ internal sealed class LibraryTrailer : IDisposable
         };
     }
 
-    internal void Select(string? file)
+    internal void Select(string? file) => SelectCore(file, false);
+
+    internal void PlaySelected(string? file) => SelectCore(file, true);
+
+    internal void SelectCinematic(string? file) => SelectCore(file, false, idleElapsed: true);
+
+    private void SelectCore(string? file, bool manual, bool idleElapsed = false)
     {
+        if (string.IsNullOrWhiteSpace(file) ||
+            (!manual && (AppConfig.Get("cosmic_trailer_enabled", 1) == 0 ||
+                (AppConfig.Is("cosmic_media_save_battery") && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline))))
+        {
+            Stop();
+            return;
+        }
+        if (string.Equals(file, pending, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(file, playingPath, StringComparison.OrdinalIgnoreCase)) return;
         Stop();
-        if (AppConfig.Get("cosmic_trailer_enabled", 1) == 0 || string.IsNullOrWhiteSpace(file)) return;
-        if (AppConfig.Is("cosmic_media_save_battery") && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline) return;
         pending = file;
-        delay.Interval = Math.Clamp(AppConfig.Get("cosmic_trailer_delay", 700), 100, 5000);
+        delay.Interval = idleElapsed ? 100 : Math.Clamp(AppConfig.Get("cosmic_trailer_delay", 700), 100, 5000);
         delay.Start();
+        StateChanged?.Invoke();
     }
 
     private void Play(string path)
     {
-        if (!surface.Visible || !File.Exists(path)) return;
+        pending = null;
+        if (!surface.Visible || !File.Exists(path))
+        {
+            StateChanged?.Invoke();
+            return;
+        }
         var candidate = new PlayerHost { Dock = DockStyle.Fill, TabStop = false, Enabled = false };
         try
         {
@@ -61,8 +89,10 @@ internal sealed class LibraryTrailer : IDisposable
             candidate.BringToFront();
             candidate.Open(path);
             host = candidate;
+            playingPath = path;
             fallback.BringToFront();
             startupTicks = 0;
+            playbackConfigured = false;
             health.Start();
         }
         catch (Exception ex)
@@ -70,6 +100,7 @@ internal sealed class LibraryTrailer : IDisposable
             Logger.WriteLine("Library trailer player unavailable: " + ex.GetType().Name);
             candidate.Dispose();
             fallback.Visible = true;
+            StateChanged?.Invoke();
         }
     }
 
@@ -78,6 +109,7 @@ internal sealed class LibraryTrailer : IDisposable
         delay.Stop();
         health.Stop();
         pending = null;
+        playingPath = null;
         if (host != null)
         {
             host.StopPlayback();
@@ -85,6 +117,7 @@ internal sealed class LibraryTrailer : IDisposable
             host = null;
         }
         if (!fallback.IsDisposed) fallback.Visible = true;
+        StateChanged?.Invoke();
     }
 
     public void Dispose()
@@ -97,6 +130,7 @@ internal sealed class LibraryTrailer : IDisposable
     private sealed class PlayerHost() : AxHost("6BF52A52-394A-11D3-B153-00C04F79FAA6")
     {
         internal bool Playing => (int)((dynamic)GetOcx()!).playState == 3;
+        internal bool Ended => !AppConfig.IsNotFalse("cosmic_trailer_loop") && (int)((dynamic)GetOcx()!).playState == 8;
         internal bool HasError => (int)((dynamic)GetOcx()!).Error.errorCount > 0;
 
         internal void Open(string file)
@@ -106,10 +140,16 @@ internal sealed class LibraryTrailer : IDisposable
             player.uiMode = "none";
             player.stretchToFit = true;
             player.settings.autoStart = true;
-            player.settings.mute = AppConfig.Get("cosmic_trailer_mute", 1) == 1;
-            player.settings.volume = Math.Clamp(AppConfig.Get("cosmic_trailer_volume", 15), 0, 100);
-            player.settings.setMode("loop", true);
+            ApplyPreferences();
             player.URL = Path.GetFullPath(file);
+        }
+
+        internal void ApplyPreferences()
+        {
+            dynamic player = GetOcx() ?? throw new InvalidOperationException("Windows Media Player is unavailable.");
+            player.settings.mute = AppConfig.Is("cosmic_trailer_mute");
+            player.settings.volume = Math.Clamp(AppConfig.Get("cosmic_trailer_volume", 20), 0, 100);
+            player.settings.setMode("loop", AppConfig.IsNotFalse("cosmic_trailer_loop"));
             try { player.videoSettings.brightness = -Math.Clamp(AppConfig.Get("cosmic_trailer_dim", 20), 0, 70); }
             catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
         }
@@ -127,16 +167,42 @@ internal sealed class LibraryTrailer : IDisposable
         }
     }
 
-    internal static void Configure(Form owner)
+    internal static void Configure(Form owner, bool trailerTab = false)
     {
         using var dialog = new LibraryDialog
         {
             Text = "Media and metadata settings", Icon = WinXoticBrand.AppIcon, ClientSize = new Size(615, 550),
             FormBorderStyle = FormBorderStyle.Sizable
         };
-        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(12) };
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        var tabs = new TabControl { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, Padding = new Point(16, 9), HotTrack = true };
+        tabs.DrawItem += (_, args) =>
+        {
+            if (args.Index < 0 || args.Index >= tabs.TabPages.Count) return;
+            var accent = RForm.CosmicAccents[args.Index % RForm.CosmicAccents.Length];
+            bool active = args.Index == tabs.SelectedIndex;
+            var bounds = Rectangle.Inflate(tabs.GetTabRect(args.Index), -1, -1);
+            using var surface = new SolidBrush(active ? Color.FromArgb(34, 38, 58) : Color.FromArgb(20, 23, 35));
+            args.Graphics.FillRectangle(surface, bounds);
+            if (active)
+            {
+                using var highlight = new SolidBrush(accent);
+                args.Graphics.FillRectangle(highlight, bounds.Left, bounds.Bottom - 3, bounds.Width, 3);
+            }
+            TextRenderer.DrawText(args.Graphics, tabs.TabPages[args.Index].Text, tabs.Font, bounds,
+                active ? Color.White : accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        TableLayoutPanel AddTab(string title)
+        {
+            var page = new TabPage(title) { BackColor = RForm.formBack, ForeColor = RForm.foreMain };
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(12) };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+            page.Controls.Add(grid);
+            tabs.TabPages.Add(page);
+            return grid;
+        }
+        var fields = AddTab("Trailer Settings");
         var apply = new List<Action>();
         void Row(string label, Control control)
         {
@@ -160,25 +226,33 @@ internal sealed class LibraryTrailer : IDisposable
             apply.Add(() => AppConfig.Set(key, (int)input.Value));
         }
 
-        Toggle("Automatically fill missing metadata", "cosmic_metadata_auto", true);
-        Toggle("Automatically cache matched trailers", "cosmic_trailer_auto_download", true);
-        Toggle("Autoplay cached trailers", "cosmic_trailer_enabled", true);
-        Toggle("Mute trailers", "cosmic_trailer_mute", true);
-        Number("Trailer volume", "cosmic_trailer_volume", 0, 100, 15);
+        Toggle("Play trailers in the library background", "cosmic_trailer_enabled", true);
+        var sound = new CheckBox { AutoSize = true, Checked = !AppConfig.Is("cosmic_trailer_mute") };
+        Row("Trailer sound", sound);
+        apply.Add(() => AppConfig.Set("cosmic_trailer_mute", sound.Checked ? 0 : 1));
+        var volume = new TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 10, Value = Math.Clamp(AppConfig.Get("cosmic_trailer_volume", 20), 0, 100) };
+        Row("Trailer volume", volume);
+        var volumeReadout = new Label { Text = $"{volume.Value}%", AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+        Row("Volume level", volumeReadout);
+        volume.ValueChanged += (_, _) => volumeReadout.Text = $"{volume.Value}%";
+        volume.Enabled = sound.Checked;
+        sound.CheckedChanged += (_, _) => volume.Enabled = sound.Checked;
+        apply.Add(() => AppConfig.Set("cosmic_trailer_volume", volume.Value));
+        Toggle("Loop the selected trailer", "cosmic_trailer_loop", true);
+        Toggle("Stop trailers when the library loses focus", "cosmic_trailer_stop_inactive", true);
         Number("Selection delay (milliseconds)", "cosmic_trailer_delay", 100, 5000, 700);
-        Number("Dimming", "cosmic_trailer_dim", 0, 70, 20);
+        Number("Fullscreen cinematic idle (milliseconds)", "cosmic_cinematic_idle_ms", 3000, 15000, 4000);
+        Number("Video dimming (%)", "cosmic_trailer_dim", 0, 70, 20);
+        Number("Library panel opacity (%)", "cosmic_trailer_panels", 75, 100, 90);
         Toggle("Pause downloads and autoplay on battery", "cosmic_media_save_battery");
+        fields = AddTab("Downloads and Storage");
+        Toggle("Automatically cache matched trailers", "cosmic_trailer_auto_download", true);
         var quality = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         int[] heights = [480, 720, 1080];
         quality.Items.AddRange(heights.Select(height => (object)(height + "p preferred")).ToArray());
         quality.SelectedIndex = Math.Max(0, Array.IndexOf(heights, AppConfig.Get("cosmic_trailer_quality", 720)));
         Row("Download quality", quality);
         apply.Add(() => AppConfig.Set("cosmic_trailer_quality", heights[quality.SelectedIndex]));
-        var provider = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        provider.Items.AddRange(["Steam first", "IGDB first"]);
-        provider.SelectedIndex = AppConfig.Is("cosmic_igdb_first") ? 1 : 0;
-        Row("Metadata provider priority", provider);
-        apply.Add(() => AppConfig.Set("cosmic_igdb_first", provider.SelectedIndex));
         var source = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         source.Items.AddRange(["Steam first", "Approved trailer links first"]);
         source.SelectedIndex = AppConfig.Is("cosmic_trailer_authorized_first") ? 1 : 0;
@@ -198,8 +272,13 @@ internal sealed class LibraryTrailer : IDisposable
         };
         Row("Storage location for new trailers", folder);
         apply.Add(() => AppConfig.Set("cosmic_trailer_storage", location));
-        Toggle("Automatically install missing media tools", "cosmic_media_auto_install");
-        Toggle("Automatically update media tools", "cosmic_media_auto_update");
+        fields = AddTab("Metadata and Providers");
+        Toggle("Automatically fill missing metadata", "cosmic_metadata_auto", true);
+        var provider = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        provider.Items.AddRange(["Steam first", "IGDB first"]);
+        provider.SelectedIndex = AppConfig.Is("cosmic_igdb_first") ? 1 : 0;
+        Row("Metadata provider priority", provider);
+        apply.Add(() => AppConfig.Set("cosmic_igdb_first", provider.SelectedIndex));
         foreach (var (label, name, secret) in new[]
         {
             ("SteamGridDB key (this session)", "STEAMGRIDDB_API_KEY", true),
@@ -217,7 +296,11 @@ internal sealed class LibraryTrailer : IDisposable
             });
         }
 
-        var health = new Label { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8), Text = MediaDependencies.Status() };
+        fields = AddTab("Media Tools");
+        Toggle("Automatically install missing media tools", "cosmic_media_auto_install");
+        Toggle("Automatically update media tools", "cosmic_media_auto_update");
+        var health = new Label { Height = 52, Text = MediaDependencies.Status() };
+        Row("Installed versions", health);
         var tools = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8) };
         var save = new RButton { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true };
         using var lifetime = new CancellationTokenSource();
@@ -251,17 +334,20 @@ internal sealed class LibraryTrailer : IDisposable
         }
         update.Click += async (_, _) => await UpdateAsync(false);
         repair.Click += async (_, _) => await UpdateAsync(true);
-        tools.Controls.AddRange([save, update, repair]);
+        tools.Controls.AddRange([save, new RButton { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true }]);
+        Row("Check for stable media updates", update);
+        Row("Reinstall verified tools", repair);
         var credentials = new Label
         {
             Dock = DockStyle.Bottom, Height = 41, Padding = new Padding(8),
             Text = $"SteamGridDB API key: {(CosmicArtwork.HasProviderKey ? "available" : "missing")} · IGDB credentials: {(LibraryMetadataProviders.IgdbAvailable ? "available" : "missing")}"
         };
-        dialog.Controls.Add(fields);
-        dialog.Controls.Add(health);
+        dialog.Controls.Add(tabs);
         dialog.Controls.Add(credentials);
         dialog.Controls.Add(tools);
         dialog.AcceptButton = save;
+        tabs.SelectedIndex = trailerTab ? 0 : 2;
+        dialog.ApplyTrailerChrome();
         if (dialog.ShowDialog(owner) != DialogResult.OK) return;
         foreach (var write in apply) write();
         MediaDependencies.RequestMaintenance();

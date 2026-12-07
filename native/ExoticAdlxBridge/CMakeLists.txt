@@ -16,6 +16,7 @@ target_compile_features(ExoticAdlxBridge PRIVATE cxx_std_17)
 target_compile_definitions(ExoticAdlxBridge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_target_properties(ExoticAdlxBridge PROPERTIES
     OUTPUT_NAME "ExoticAdlxBridge"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>"
 )

@@ -14,6 +14,8 @@ public static class AppConfig
     private static Dictionary<string, object> config = new Dictionary<string, object>();
     private static System.Timers.Timer timer = new System.Timers.Timer(2000) { AutoReset = false };
     private static readonly object configLock = new();
+    private static readonly object saveLock = new();
+    private static bool savePending;
 
     private static readonly JsonSerializerOptions LenientOptions = new()
     {
@@ -48,7 +50,9 @@ public static class AppConfig
         if (!File.Exists(path)) return false;
         try
         {
-            config = JsonSerializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path), LenientOptions);
+            var loaded = JsonSerializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path), LenientOptions);
+            if (loaded is null) return false;
+            config = loaded;
             Logger.WriteLine($"Config loaded from {path}");
             return true;
         }
@@ -82,17 +86,31 @@ public static class AppConfig
         }
     }
 
-    private static void Timer_Elapsed(object? sender, System.Timers.ElapsedEventArgs e)
+    private static void Timer_Elapsed(object? sender, System.Timers.ElapsedEventArgs e) => Flush();
+
+    internal static void Flush()
     {
-        timer.Stop();
-        string jsonString;
-        lock (configLock) jsonString = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-        try
+        lock (saveLock)
         {
-            WriteAtomic(configFile, jsonString);
-            SyncFallbackConfig();
+            string json;
+            try
+            {
+                lock (configLock)
+                {
+                    if (!savePending) return;
+                    timer.Stop();
+                    json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
+                    savePending = false;
+                }
+                WriteAtomic(configFile, json);
+                SyncFallbackConfig();
+            }
+            catch (Exception ex)
+            {
+                lock (configLock) savePending = true;
+                Logger.WriteLine("Config write failed: " + ex.Message);
+            }
         }
-        catch (Exception ex) { Logger.WriteLine("Config write failed: " + ex.Message); }
     }
 
     private static void WriteAtomic(string path, string content)
@@ -225,26 +243,36 @@ public static class AppConfig
 
     private static void Write()
     {
+        savePending = true;
         timer.Stop();
         timer.Start();
     }
 
     public static void Set(string name, int value)
     {
-        lock (configLock) config[name] = value;
-        Write();
+        lock (configLock)
+        {
+            config[name] = value;
+            Write();
+        }
     }
 
     public static void Set(string name, string value)
     {
-        lock (configLock) config[name] = value;
-        Write();
+        lock (configLock)
+        {
+            config[name] = value;
+            Write();
+        }
     }
 
     public static void Remove(string name)
     {
-        lock (configLock) config.Remove(name);
-        Write();
+        lock (configLock)
+        {
+            config.Remove(name);
+            Write();
+        }
     }
 
     public static void RemoveMode(string name)

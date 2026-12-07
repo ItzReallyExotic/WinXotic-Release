@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   release:
+    # Keep a previously verified package when it is attached by the release operator.
+    if: github.event_name != 'release' || !contains(github.event.release.body, '<!-- verified-local-package -->')
     runs-on: windows-2022
     steps:
     - uses: actions/checkout@v7

@@ -1,6 +1,14 @@
+param(
+    [string]$AdlxSdkRoot,
+    [string]$NativeGenerator
+)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $adlx = Join-Path $root 'third_party\ADLX'
+if ($AdlxSdkRoot) {
+    $adlx = (Resolve-Path -LiteralPath $AdlxSdkRoot).Path
+}
 $cmake = Get-Command cmake -ErrorAction SilentlyContinue
 $git = Get-Command git -ErrorAction SilentlyContinue
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
@@ -13,15 +21,19 @@ $sdks = dotnet --list-sdks
 if (-not ($sdks | Select-String '^10\.')) { throw '.NET 10 SDK was not found. Install the .NET 10 SDK, then run this script again.' }
 
 if (-not (Test-Path (Join-Path $adlx 'SDK\Include\ADLX.h'))) {
+    if ($AdlxSdkRoot -or (Test-Path -LiteralPath $adlx)) {
+        throw "The ADLX SDK header was not found under $adlx. Specify a complete SDK checkout with -AdlxSdkRoot."
+    }
     $thirdParty = Split-Path -Parent $adlx
     New-Item -ItemType Directory -Force -Path $thirdParty | Out-Null
-    if (Test-Path $adlx) { Remove-Item $adlx -Recurse -Force }
     git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX.git $adlx
     if ($LASTEXITCODE -ne 0) { throw 'Could not download AMD ADLX SDK.' }
 }
 
 $nativeBuild = Join-Path $root 'native\build'
-cmake -G "Visual Studio 17 2022" -A x64 -S (Join-Path $root 'native\ExoticAdlxBridge') -B $nativeBuild -DADLX_SDK_ROOT="$adlx"
+$configure = @('-A', 'x64', '-S', (Join-Path $root 'native\ExoticAdlxBridge'), '-B', $nativeBuild, "-DADLX_SDK_ROOT=$adlx")
+if ($NativeGenerator) { $configure += @('-G', $NativeGenerator) }
+cmake @configure
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed. Check that the Visual Studio C++ build tools are installed.' }
 cmake --build $nativeBuild --config Release
 if ($LASTEXITCODE -ne 0) { throw 'The AMD ADLX bridge did not compile.' }
