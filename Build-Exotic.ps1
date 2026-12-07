@@ -1,0 +1,41 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$adlx = Join-Path $root 'third_party\ADLX'
+$cmake = Get-Command cmake -ErrorAction SilentlyContinue
+$git = Get-Command git -ErrorAction SilentlyContinue
+$dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+
+if (-not $cmake) { throw 'CMake is required. Install CMake and the Visual Studio C++ desktop build tools, then run this script again.' }
+if (-not $git) { throw 'Git for Windows is required to retrieve AMD ADLX. Install Git for Windows, then run this script again.' }
+if (-not $dotnet) { throw '.NET SDK is required. Install the .NET 10 SDK, then run this script again.' }
+
+$sdks = dotnet --list-sdks
+if (-not ($sdks | Select-String '^10\.')) { throw '.NET 10 SDK was not found. Install the .NET 10 SDK, then run this script again.' }
+
+if (-not (Test-Path (Join-Path $adlx 'SDK\Include\ADLX.h'))) {
+    $thirdParty = Split-Path -Parent $adlx
+    New-Item -ItemType Directory -Force -Path $thirdParty | Out-Null
+    if (Test-Path $adlx) { Remove-Item $adlx -Recurse -Force }
+    git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/ADLX.git $adlx
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download AMD ADLX SDK.' }
+}
+
+$nativeBuild = Join-Path $root 'native\build'
+cmake -G "Visual Studio 17 2022" -A x64 -S (Join-Path $root 'native\ExoticAdlxBridge') -B $nativeBuild -DADLX_SDK_ROOT="$adlx"
+if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed. Check that the Visual Studio C++ build tools are installed.' }
+cmake --build $nativeBuild --config Release
+if ($LASTEXITCODE -ne 0) { throw 'The AMD ADLX bridge did not compile.' }
+
+$project = Join-Path $root 'app\GHelper.csproj'
+dotnet build $project -c Release -p:Platform=x64
+if ($LASTEXITCODE -ne 0) { throw 'WinXotic did not compile.' }
+
+$bridge = Join-Path $nativeBuild 'Release\ExoticAdlxBridge.dll'
+if (-not (Test-Path $bridge)) { throw "The bridge DLL was not produced at $bridge" }
+
+$output = dotnet msbuild $project -nologo -p:Configuration=Release -p:Platform=x64 -getProperty:TargetDir
+if ($LASTEXITCODE -ne 0 -or -not $output) { throw 'Could not locate the managed build output.' }
+$exe = Join-Path $output 'WinXotic.exe'
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Build succeeded but WinXotic.exe was not found at $exe." }
+Copy-Item $bridge (Join-Path $output 'ExoticAdlxBridge.dll') -Force
+Write-Host "Build complete. Launch: $exe" -ForegroundColor Green
