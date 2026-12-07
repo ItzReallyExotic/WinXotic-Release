@@ -9,7 +9,16 @@
 
 **[Download WinXotic v2.0.0 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/download/v2.0.0/WinXotic-v2.0.0-windows-x64.zip)** · [Release notes](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v2.0.0)
 
-Extract the ZIP and open `WinXotic.exe`. The Windows x64 runtime is included.
+## Quick start
+
+1. Download the **Windows x64 ZIP** above. In File Explorer, open **Downloads**, right-click the ZIP, and choose **Extract All**. Pick a permanent folder, such as **Documents → WinXotic**.
+2. Open the extracted folder and double-click **WinXotic.exe**. Keep the files beside it. The Windows x64 runtime is included.
+3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for one Windows game, or open **Library tools → Bulk import** for Steam and ROMs.
+4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
+
+If the HUD is hidden, click the **WinXotic crown** in the Windows notification area or press **Ctrl+Shift+F12** with the default shortcut.
+
+**[Follow the step-by-step walkthrough](docs/guide/README.md)** for setup, importing, trailers, controller navigation, the Performance HUD, startup, and troubleshooting.
 
 ## What you get
 

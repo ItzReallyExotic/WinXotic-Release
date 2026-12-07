@@ -1,10 +1,10 @@
 # WinXotic Phase 4.1 media
 
-The library's **Media and metadata** menu manages the download queue and its settings. Automatic metadata lookup and matching trailer jobs are enabled for new imports. Automatic media tool installation and updates are opt-in. The manual update command installs missing tools and checks installed versions.
+The library's **Media and metadata** menu manages the download queue and its settings. Automatic metadata lookup and matching trailer jobs are enabled for new imports. WinXotic can resolve or install missing media tools when a supported download needs them. Background tool installation and update checks are opt-in. The manual update command installs missing tools and checks installed versions.
 
 Open **Trailer Settings** from the fullscreen library or from **Settings → Library and media**. Cached trailers can play behind the translucent library panels as you browse. The Trailer Settings tab controls autoplay, sound, volume, looping, selection delay, background dimming, panel opacity, playback when the library loses focus, and battery behavior. Download quality, storage, provider credentials, and tool maintenance have their own tabs. The player stops when you leave the library or launch a game.
 
-**Fullscreen browsing** puts the selected game's background behind a compact horizontal cover shelf at the bottom. Select **Library tools** to show the filters, grid view, and import tools. **F11** switches between the layouts. The presentation takes inspiration from [TrailerLovers for Playnite](https://github.com/blooderscrew1/TrailerLovers).
+**Fullscreen browsing** puts the selected game's background behind the cover carousel. WinXotic Default puts the carousel at the top. The optional TrailerLovers-inspired look moves it toward the bottom. Select **Library tools** to access Appearance, filters, grid view, and import tools. **F11** switches between browsing and library tools. Follow the [WinXotic walkthrough](guide/README.md) for step-by-step instructions.
 
 The queue stores pending requests across restarts. Pause stops the current request and retains it. Retry restarts failed requests. An interrupted transfer restarts from the beginning. WinXotic fills missing artwork and metadata fields and keeps existing local trailers unless a replacement is selected.
 
