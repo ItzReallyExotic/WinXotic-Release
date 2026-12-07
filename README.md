@@ -49,4 +49,4 @@ If the HUD is hidden, click the **WinXotic crown** in the Windows notification a
 
 **WinXotic by [ItzReallyExotic](https://github.com/ItzReallyExotic), with development assistance from OpenAI Codex.**
 
-[License](LICENSE) · [WinXotic media documentation](docs/phase-4.1-media.md)
+[Support WinXotic](SUPPORT.md) · [License](LICENSE) · [WinXotic media documentation](docs/phase-4.1-media.md)
