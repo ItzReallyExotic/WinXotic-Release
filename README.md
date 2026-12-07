@@ -9,6 +9,33 @@
 
 **[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
+## What you get
+
+- **Exotic Remote.** Reuse an installed Moonlight profile, discover or remember PCs, browse the authenticated Sunshine app catalog, and start a stream from WinXotic. Includes input settings, private VPN addresses, editable 1080p presets, temporary internal-panel refresh matching, and post-session recommendations from Moonlight measurements.
+- **Cosmic Live and Cosmic Depth.** Animated ribbons and particles, dimensional typography, adjustable transparency, built-in and custom appearance presets, and JSON theme transfer.
+- **Fullscreen browsing.** Standalone covers retain their full artwork and can stay a fixed size. The scrollable game information panel docks to the action bar, with trailer playback behind the tiles.
+- **Controller Back behavior.** Nested screens return to their parent, Library Tools returns to fullscreen browsing, and the HUD tracks the previous page.
+- **Overlay utilities.** In-screen display resolution and brightness, battery and charge limits, controller configuration, AMD features, CPU Boost, Fans + Power, Extra, and Lossless Scaling.
+
+- **A cinematic game library.** Full-screen artwork and trailers, a scrollable carousel with hidden scrollbars, and larger controls with color-coded Cosmic borders. Choose the WinXotic look or its TrailerLovers-inspired theme.
+- **One library for Steam, PC games, and ROMs.** Organize games into collections, filter by platform or installation status, and keep cached artwork and trailers even after uninstalling a game.
+- **Easier emulation setup.** Pick your ROM folder and emulator executable. WinXotic scans subfolders, detects supported emulators, groups numbered discs, and skips exact duplicates.
+- **Media that fills itself in.** WinXotic looks up artwork, game info, and available trailers. It can set up FFmpeg automatically when a supported trailer needs it.
+- **Handheld controls within reach.** On supported hardware, the Performance HUD brings together power profiles, TDP, fan controls, display settings, and supported AMD features like AFMF and RSR.
+
+**Verified on the ROG Ally X.** This release is for **Windows x64**. Legion Go and Steam Deck owners running Windows can try the library, with hardware controls varying by device and driver. SteamOS is outside this release.
+
+## Quick start
+
+1. Download and run **WinXotic-v3.0.1-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
+2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
+3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable, **Add ROM** for a ROM and emulator, or **Library tools → Bulk import** for multiple games.
+4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
+
+If the HUD is hidden, click the **WinXotic crown** in the Windows notification area or press **Ctrl+Shift+F12** with the default shortcut.
+
+**[Follow the step-by-step walkthrough](docs/guide/README.md)** for setup, importing, trailers, controller navigation, the Performance HUD, startup, and troubleshooting.
+
 ## Lightweight on the Ally X
 
 **About 108 MiB of RAM and 0.06% of total CPU capacity at idle.** That’s what the v2.0.0 WinXotic process used in a 10-second sample on a ROG Ally X after startup, with the HUD hidden. The **60.7 MB download** includes the Windows x64 runtime and AMD bridge. Background trailer playback and media downloads use additional resources while active.
@@ -26,7 +53,10 @@ WinXotic runs from the extracted folder, can start quietly in the tray, and stop
 
 The table compares features. Only WinXotic was measured in the idle sample above.
 
-## What is new in v3.0.1
+## Release history
+
+<details>
+<summary>v3.0.1 release notes</summary>
 
 This Windows x64 update focuses on the Home game shelf, controller navigation, and ROM importing. Exotic Remote, Cosmic appearance settings, and the Performance HUD from v3.0.0 remain available.
 
@@ -53,7 +83,10 @@ The release checks exercised horizontal and grid scrolling, two-path ROM import 
 See [v3.0.0](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.0.0) for Exotic Remote, Cosmic customization, the fullscreen library and media system, and the original live streaming measurements.
 
 
-## What’s new in v3.0.0
+</details>
+
+<details>
+<summary>v3.0.0 release notes</summary>
 
 WinXotic 3 adds **Exotic Remote**, a controller-friendly way to start a PC stream from the handheld HUD. It also brings together the Cosmic appearance, fullscreen library, media, and navigation improvements made since the v2 releases.
 
@@ -87,33 +120,7 @@ Verified on a ROG Ally X with an existing paired Sunshine PC. The authenticated 
 
 WinXotic incorporates G-Helper and is distributed under GPL-3.0. The corresponding source archive is provided with the public release. Moonlight and Sunshine are separate projects.
 
-
-## Quick start
-
-1. Download and run **WinXotic-v3.0.1-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
-2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
-3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for one Windows game, or open **Library tools → Bulk import** for Steam and ROMs.
-4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
-
-If the HUD is hidden, click the **WinXotic crown** in the Windows notification area or press **Ctrl+Shift+F12** with the default shortcut.
-
-**[Follow the step-by-step walkthrough](docs/guide/README.md)** for setup, importing, trailers, controller navigation, the Performance HUD, startup, and troubleshooting.
-
-## What you get
-
-- **Exotic Remote.** Reuse an installed Moonlight profile, discover or remember PCs, browse the authenticated Sunshine app catalog, and start a stream from WinXotic. Includes input settings, private VPN addresses, editable 1080p presets, temporary internal-panel refresh matching, and post-session recommendations from Moonlight measurements.
-- **Cosmic Live and Cosmic Depth.** Animated ribbons and particles, dimensional typography, adjustable transparency, built-in and custom appearance presets, and JSON theme transfer.
-- **Fullscreen browsing.** Standalone covers retain their full artwork and can stay a fixed size. The scrollable game information panel docks to the action bar, with trailer playback behind the tiles.
-- **Controller Back behavior.** Nested screens return to their parent, Library Tools returns to fullscreen browsing, and the HUD tracks the previous page.
-- **Overlay utilities.** In-screen display resolution and brightness, battery and charge limits, controller configuration, AMD features, CPU Boost, Fans + Power, Extra, and Lossless Scaling.
-
-- **A cinematic game library.** Full-screen artwork and trailers, a scrollable carousel with hidden scrollbars, and larger controls with color-coded Cosmic borders. Choose the WinXotic look or its TrailerLovers-inspired theme.
-- **One library for Steam, PC games, and ROMs.** Organize games into collections, filter by platform or installation status, and keep cached artwork and trailers even after uninstalling a game.
-- **Easier emulation setup.** Pick your ROM folder and emulator executable. WinXotic scans subfolders, detects supported emulators, groups numbered discs, and skips exact duplicates.
-- **Media that fills itself in.** WinXotic looks up artwork, game info, and available trailers. It can set up FFmpeg automatically when a supported trailer needs it.
-- **Handheld controls within reach.** On supported hardware, the Performance HUD brings together power profiles, TDP, fan controls, display settings, and supported AMD features like AFMF and RSR.
-
-**Verified on the ROG Ally X.** This release is for **Windows x64**. Legion Go and Steam Deck owners running Windows can try the library, with hardware controls varying by device and driver. SteamOS is outside this release.
+</details>
 
 **WinXotic by [ItzReallyExotic](https://github.com/ItzReallyExotic), with development assistance from OpenAI Codex.**
 
