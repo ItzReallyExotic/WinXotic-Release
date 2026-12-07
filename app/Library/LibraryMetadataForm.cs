@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace GHelper.Library;
 
-internal sealed class LibraryMetadataForm : RForm
+internal sealed class LibraryMetadataForm : LibraryDialog
 {
     private static readonly string[] Labels =
         ["Metadata search title", "Description", "Genres", "Platforms", "Developers", "Publishers", "Release date", "Trailer URL", "Local trailer"];
@@ -14,11 +14,13 @@ internal sealed class LibraryMetadataForm : RForm
     private readonly CancellationTokenSource lifetime = new();
     private bool busy;
     private string source;
+    private string? approvedTrailer;
 
     internal LibraryMetadataForm(LibraryGame game, LibraryMetadata metadata)
     {
         this.game = game;
         source = metadata.Source;
+        approvedTrailer = metadata.AuthorizedTrailer ? metadata.Trailer : null;
         Text = "Game metadata";
         Icon = WinXoticBrand.AppIcon;
         Size = new Size(700, 555);
@@ -68,7 +70,8 @@ internal sealed class LibraryMetadataForm : RForm
     internal string GameTitle => fields[0].Text.Trim();
 
     internal LibraryMetadata Metadata => new(fields[1].Text.Trim(), fields[2].Text.Trim(), fields[3].Text.Trim(),
-        fields[4].Text.Trim(), fields[5].Text.Trim(), fields[6].Text.Trim(), source, fields[7].Text.Trim(), fields[8].Text);
+        fields[4].Text.Trim(), fields[5].Text.Trim(), fields[6].Text.Trim(), source, fields[7].Text.Trim(), fields[8].Text,
+        approvedTrailer == fields[7].Text.Trim());
 
     private static RButton Button(string title, Func<Task> action)
     {
@@ -157,6 +160,7 @@ internal sealed class LibraryMetadataForm : RForm
             if (!IsDisposed && !token.IsCancellationRequested)
             {
                 fields[8].Text = video;
+                approvedTrailer = fields[7].Text.Trim();
                 status.Text = "Trailer cached.";
             }
         }
@@ -168,7 +172,7 @@ internal sealed class LibraryMetadataForm : RForm
 
     private Task ConfigureToolsAsync()
     {
-        using var dialog = new RForm
+        using var dialog = new LibraryDialog
         {
             Text = "Trailer download tools", Icon = WinXoticBrand.AppIcon, ClientSize = new Size(460, 153),
             StartPosition = FormStartPosition.CenterParent

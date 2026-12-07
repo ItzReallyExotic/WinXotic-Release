@@ -2,7 +2,7 @@ using GHelper.UI;
 
 namespace GHelper.Library;
 
-internal sealed class LibraryActionsForm : RForm
+internal sealed class LibraryActionsForm : LibraryDialog
 {
     private readonly ListBox actions = new() { Dock = DockStyle.Left, Width = 170, AccessibleName = "Game actions" };
     private readonly ComboBox type = new RComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Action type" };
@@ -97,7 +97,7 @@ internal sealed class LibraryActionsForm : RForm
     {
         if (options.Count == 0) return null;
         if (options.Count == 1) return options[0];
-        using var chooser = new RForm
+        using var chooser = new LibraryDialog
         {
             Text = "Choose how to play", Icon = WinXoticBrand.AppIcon, ClientSize = new Size(330, 220),
             StartPosition = FormStartPosition.CenterParent

@@ -16,6 +16,9 @@ internal sealed class GameLibrary
     private const string StateKey = "phase4_library_state";
     private const string CatalogKey = "phase4_library_catalog";
     private readonly Dictionary<string, LibraryGameState> state = new(StringComparer.OrdinalIgnoreCase);
+    private string? cachedCatalog;
+    private string? cachedLegacy;
+    private LibraryGame[] games = [];
 
     internal GameLibrary()
     {
@@ -24,11 +27,22 @@ internal sealed class GameLibrary
             state[path] = item;
     }
 
-    private static List<LibraryGame> Read(string key) =>
-        JsonSerializer.Deserialize<List<LibraryGame>>(AppConfig.GetString(key, "[]")) ?? [];
+    private static List<LibraryGame> Deserialize(string value) =>
+        JsonSerializer.Deserialize<List<LibraryGame>>(value) ?? [];
 
-    internal IReadOnlyList<LibraryGame> Games() => Read(CatalogKey).Concat(Read(LegacyKey))
-        .Where(game => !string.IsNullOrWhiteSpace(game.Path)).DistinctBy(game => game.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+    private static List<LibraryGame> Read(string key) => Deserialize(AppConfig.GetString(key, "[]"));
+
+    internal IReadOnlyList<LibraryGame> Games()
+    {
+        string catalog = AppConfig.GetString(CatalogKey, "[]");
+        string legacy = AppConfig.GetString(LegacyKey, "[]");
+        if (catalog == cachedCatalog && legacy == cachedLegacy) return games;
+        games = Deserialize(catalog).Concat(Deserialize(legacy)).Where(game => !string.IsNullOrWhiteSpace(game.Path))
+            .DistinctBy(game => game.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+        cachedCatalog = catalog;
+        cachedLegacy = legacy;
+        return games;
+    }
 
     internal LibraryGameState Get(string path) => state.GetValueOrDefault(path) ?? new();
 

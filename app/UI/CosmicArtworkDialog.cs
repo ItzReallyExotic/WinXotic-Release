@@ -1,6 +1,8 @@
+using GHelper.Library;
+
 namespace GHelper.UI;
 
-internal sealed class CosmicArtworkDialog : RForm
+internal sealed class CosmicArtworkDialog : LibraryDialog
 {
     private readonly string executable;
     private readonly TextBox title;

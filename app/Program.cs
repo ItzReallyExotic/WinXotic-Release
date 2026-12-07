@@ -222,6 +222,7 @@ namespace GHelper
                 hardwareOverlay?.StartOverlay();
 
             Application.ApplicationExit += OnExit;
+            Library.MediaDependencies.StartMaintenance();
             Application.Run();
         }
 

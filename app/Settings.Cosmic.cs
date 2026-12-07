@@ -14,6 +14,7 @@ public partial class SettingsForm
     private Label? cosmicBattery;
     private Label? cosmicBatteryRuntime;
     private CosmicLibraryForm? fullscreenLibrary;
+    private Action? returnToPerformance;
 
     internal void RefreshCosmicFrameSync()
     {
@@ -115,11 +116,15 @@ public partial class SettingsForm
             {
                 if (Modes.GetDictonary().ContainsKey(profile)) Program.modeControl.SetPerformanceMode(profile);
             },
-            HideAll, () =>
+            () =>
             {
-                if (!IsDisposed && !Disposing) Program.SettingsToggle(false);
+                if (IsDisposed || Disposing) return;
+                returnToPerformance?.Invoke();
+                Show();
+                ShowAll();
             });
-        fullscreenLibrary.Show();
+        HideAll();
+        fullscreenLibrary.Show(this);
     }
 
     private void InitializePerformanceGroups()
@@ -489,6 +494,11 @@ public partial class SettingsForm
                     index = entries.Count;
                     entries.Add(new CosmicShortcut(path, null, product));
                     Save();
+                    if (games)
+                    {
+                        if (fullscreenLibrary is { IsDisposed: false }) fullscreenLibrary.QueueHudGame(path);
+                        else LibraryMediaQueue.EnqueueHudGame(path);
+                    }
                 }
                 RefreshList(index);
             }

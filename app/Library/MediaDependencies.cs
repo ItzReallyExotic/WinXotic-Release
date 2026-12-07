@@ -1,0 +1,257 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.NetworkInformation;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace GHelper.Library;
+
+internal static class MediaDependencies
+{
+    private sealed record Package(string Name, string[] Executables, Func<CancellationToken, Task<Release>> Discover);
+    private sealed record Release(string Version, string Url, string Sha256);
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(40) };
+    private static readonly SemaphoreSlim Gate = new(1);
+    private static readonly string Root = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinXotic", "MediaTools");
+    private static readonly Package[] Packages =
+    [
+        new("yt-dlp", ["yt-dlp.exe"], token => GitHubReleaseAsync("yt-dlp/yt-dlp", _ => "yt-dlp.exe", token)),
+        new("FFmpeg", ["ffmpeg.exe", "ffprobe.exe"], token => GitHubReleaseAsync("GyanD/codexffmpeg", tag => $"ffmpeg-{tag}-essentials_build.zip", token)),
+        new("Deno", ["deno.exe"], token => GitHubReleaseAsync("denoland/deno", _ => "deno-x86_64-pc-windows-msvc.zip", token))
+    ];
+    private static bool started;
+    private static int idleCheckQueued;
+    private static int generation;
+    internal static int Generation => Volatile.Read(ref generation);
+    internal static volatile bool Gameplay;
+
+    static MediaDependencies() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("WinXotic-MediaTools/1.0");
+
+    internal static string? Find(string name)
+    {
+        var package = Packages.FirstOrDefault(item => item.Executables.Contains(name));
+        if (package == null) return null;
+        foreach (string suffix in new[] { "", ".previous" })
+        {
+            string path = Path.Combine(Root, package.Name + suffix, name);
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    internal static string Status() => string.Join("   ·   ", Packages.Select(package =>
+    {
+        string? path = Find(package.Executables[0]);
+        return package.Name + ": " + (path != null && package.Executables.All(name => Find(name) != null)
+            ? Version(Path.GetDirectoryName(path)!) ?? "version unavailable" : "missing");
+    }));
+
+    private static string? Version(string directory)
+    {
+        try { return File.ReadAllText(Path.Combine(directory, "version.txt")).Trim(); }
+        catch (IOException) { return null; }
+    }
+
+    internal static void StartMaintenance()
+    {
+        if (started) return;
+        started = true;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                RequestMaintenance();
+                await Task.Delay(TimeSpan.FromHours(12)).ConfigureAwait(false);
+            }
+        });
+    }
+
+    internal static void RequestMaintenance()
+    {
+        if (Gameplay || (!AppConfig.Is("cosmic_media_auto_install") && !AppConfig.Is("cosmic_media_auto_update"))
+            || Interlocked.Exchange(ref idleCheckQueued, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (NetworkInterface.GetIsNetworkAvailable() &&
+                    !(AppConfig.Is("cosmic_media_save_battery") &&
+                      SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline))
+                    await UpdateAsync(false, true, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Logger.WriteLine("Media tool maintenance: " + ex.GetType().Name); }
+            finally { Interlocked.Exchange(ref idleCheckQueued, 0); }
+        });
+    }
+
+    internal static async Task RunMediaAsync(Func<Task> process, CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try { await process().ConfigureAwait(false); }
+        finally { Gate.Release(); }
+    }
+
+    internal static async Task UpdateAsync(bool repair, bool automatic, CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var errors = new List<string>();
+            foreach (var package in Packages)
+            {
+                if (automatic && Gameplay) break;
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    string active = Path.Combine(Root, package.Name);
+                    string previous = active + ".previous";
+                    if (!Directory.Exists(active) && Directory.Exists(previous)) Directory.Move(previous, active);
+                    bool present = package.Executables.All(name => File.Exists(Path.Combine(active, name)));
+                    if (automatic && !AppConfig.Is(present ? "cosmic_media_auto_update" : "cosmic_media_auto_install")) continue;
+                    var release = await package.Discover(token).ConfigureAwait(false);
+                    if (!repair && present && Version(active) == release.Version)
+                    {
+                        try
+                        {
+                            foreach (string executable in package.Executables)
+                                await ProbeAsync(Path.Combine(active, executable), token).ConfigureAwait(false);
+                            continue;
+                        }
+                        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
+                        {
+                            Logger.WriteLine("Reinstalling " + package.Name + " after failed version check.");
+                        }
+                    }
+                    await InstallAsync(package, release, active, previous, automatic, token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested && ex is IOException or HttpRequestException
+                    or TaskCanceledException or JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    errors.Add(package.Name + ": " + ex.Message);
+                }
+            }
+            if (errors.Count > 0) throw new IOException(string.Join(Environment.NewLine, errors));
+        }
+        finally { Gate.Release(); }
+    }
+
+    private static async Task<Release> GitHubReleaseAsync(string repository, Func<string, string> assetName, CancellationToken token)
+    {
+        using var document = JsonDocument.Parse(await Http.GetStringAsync($"https://api.github.com/repos/{repository}/releases/latest", token)
+            .ConfigureAwait(false));
+        var root = document.RootElement;
+        string tag = root.GetProperty("tag_name").GetString() ?? throw new IOException("The release has no version.");
+        string filename = assetName(tag);
+        var asset = root.GetProperty("assets").EnumerateArray()
+            .FirstOrDefault(item => item.GetProperty("name").GetString() == filename);
+        if (asset.ValueKind == JsonValueKind.Undefined) throw new IOException("The Windows x64 asset is missing.");
+        string digest = asset.TryGetProperty("digest", out var hash) ? hash.GetString() ?? "" : "";
+        string url = $"https://github.com/{repository}/releases/download/{Uri.EscapeDataString(tag)}/{filename}";
+        if (!Regex.IsMatch(digest, "^sha256:[a-fA-F0-9]{64}$"))
+        {
+            if (filename != "yt-dlp.exe") throw new IOException("The release does not publish a SHA-256 digest.");
+            string manifest = await Http.GetStringAsync(new Uri(new Uri(url), "SHA2-256SUMS"), token).ConfigureAwait(false);
+            digest = "sha256:" + Regex.Match(manifest, @"(?m)^([a-fA-F0-9]{64})\s+\*?yt-dlp\.exe\s*$").Groups[1].Value;
+        }
+        return new(tag, url, digest["sha256:".Length..]);
+    }
+
+    private static async Task InstallAsync(Package package, Release release, string active, string previous, bool automatic,
+        CancellationToken token)
+    {
+        if (!Regex.IsMatch(release.Sha256, "^[a-fA-F0-9]{64}$")) throw new IOException("The release checksum is missing.");
+        string stage = active + ".stage";
+        if (Directory.Exists(stage)) Directory.Delete(stage, true);
+        Directory.CreateDirectory(stage);
+        try
+        {
+            string file = Path.Combine(stage, "package.download");
+            using (var response = await Http.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+            {
+                response.EnsureSuccessStatusCode();
+                if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                    throw new IOException("The download must use HTTPS.");
+                await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                await using var output = File.Create(file);
+                byte[] buffer = new byte[128 * 1024];
+                long bytes = 0;
+                int read;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromMinutes(8));
+                while ((read = await source.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+                {
+                    if (automatic && Gameplay) return;
+                    bytes += read;
+                    if (bytes > 300L * 1024 * 1024) throw new IOException("The dependency exceeds 300 MB.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
+                }
+            }
+            await using (var stream = File.OpenRead(file))
+            {
+                string actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+                if (!actual.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The release checksum did not match. The existing version was kept.");
+            }
+            if (release.Url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                using var archive = ZipFile.OpenRead(file);
+                foreach (string executable in package.Executables)
+                {
+                    var entry = archive.Entries.SingleOrDefault(item => item.Name == executable)
+                        ?? throw new IOException($"The archive lacks {executable}.");
+                    entry.ExtractToFile(Path.Combine(stage, executable));
+                }
+            }
+            else File.Move(file, Path.Combine(stage, package.Executables.Single()));
+            File.Delete(file);
+            foreach (string executable in package.Executables)
+                await ProbeAsync(Path.Combine(stage, executable), token).ConfigureAwait(false);
+
+            await File.WriteAllTextAsync(Path.Combine(stage, "version.txt"), release.Version, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (automatic && Gameplay) return;
+            if (Directory.Exists(active))
+            {
+                if (Directory.Exists(previous)) Directory.Delete(previous, true);
+                Directory.Move(active, previous);
+            }
+            try
+            {
+                Directory.Move(stage, active);
+                Interlocked.Increment(ref generation);
+            }
+            catch
+            {
+                if (!Directory.Exists(active) && Directory.Exists(previous)) Directory.Move(previous, active);
+                throw;
+            }
+        }
+        finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
+    }
+
+    private static async Task ProbeAsync(string path, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(path, Path.GetFileName(path).StartsWith("ff", StringComparison.Ordinal) ? "-version" : "--version")
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var process = Process.Start(info) ?? throw new IOException("Could not start the version check.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(true);
+            token.ThrowIfCancellationRequested();
+            throw new IOException("The dependency did not respond to its version check.");
+        }
+        await stderr.ConfigureAwait(false);
+        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(await stdout.ConfigureAwait(false)))
+            throw new IOException($"{Path.GetFileName(path)} failed its version check.");
+    }
+}

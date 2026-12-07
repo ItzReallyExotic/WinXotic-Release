@@ -243,6 +243,11 @@ namespace GHelper
                 viewport.ResumeLayout();
                 LayoutHudCards();
             }
+            returnToPerformance = () =>
+            {
+                hudPage = HudPage.Quick;
+                Navigate();
+            };
             selectHudFilter = filter =>
             {
                 hudFilter = filter;

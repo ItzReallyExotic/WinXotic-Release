@@ -2,7 +2,7 @@ using GHelper.UI;
 
 namespace GHelper.Library;
 
-internal sealed class LibraryImportForm : RForm
+internal sealed class LibraryImportForm : LibraryDialog
 {
     private readonly CheckedListBox results = new() { Dock = DockStyle.Fill, CheckOnClick = true, AccessibleName = "Select games to import" };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 29, TextAlign = ContentAlignment.MiddleLeft };
@@ -100,7 +100,7 @@ internal sealed class LibraryImportForm : RForm
         finally { busy = false; }
     }
 
-    private sealed class EmulatorScanForm : RForm
+    private sealed class EmulatorScanForm : LibraryDialog
     {
         private static readonly string[] Labels =
             ["Scan name", "Emulator executable", "Working directory", "Arguments ({rom} inserts ROM)", "ROM extensions", "Platform", "ROM directory"];

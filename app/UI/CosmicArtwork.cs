@@ -28,14 +28,17 @@ internal static class CosmicArtwork
 
     internal static Task<int?> IdentifySteamAppAsync(string executable, string title, CancellationToken ct) => Task.Run(() =>
     {
-        if (Uri.TryCreate(executable, UriKind.Absolute, out var uri) && uri.Scheme == "steam" &&
-            uri.Host == "rungameid" && int.TryParse(uri.AbsolutePath.TrimStart('/'), out int appId) && appId > 0)
-            return appId;
+        if (SteamId(executable) is int id) return id;
         var root = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
         return string.IsNullOrWhiteSpace(root)
             ? (int?)null
             : FindSteamGames(root, executable, title, true, ct).FirstOrDefault()?.Id;
     }, ct);
+
+    private static int? SteamId(string game) =>
+        Uri.TryCreate(game, UriKind.Absolute, out var uri) && uri.Scheme == "steam" &&
+        uri.Host is "rungameid" or "run" && int.TryParse(uri.AbsolutePath.TrimStart('/'), out int id) && id > 0
+            ? id : null;
 
     internal static string Slots(string executable, Kind kind)
     {
@@ -70,6 +73,7 @@ internal static class CosmicArtwork
         var choices = await Task.Run(() =>
         {
             var root = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+            if (SteamId(executable) is int id) return new List<Choice> { SteamChoice(root, new Game(id, query), kind) };
             if (string.IsNullOrWhiteSpace(root)) return new List<Choice>();
             return FindSteamGames(root, executable, query, exact, ct).Select(game => SteamChoice(root, game, kind)).ToList();
         }, ct).ConfigureAwait(false);
@@ -182,15 +186,18 @@ internal static class CosmicArtwork
         return await JsonDocument.ParseAsync(content, cancellationToken: ct);
     }
 
-    private static Choice SteamChoice(string root, Game game, Kind kind)
+    private static Choice SteamChoice(string? root, Game game, Kind kind)
     {
         string name = kind switch { Kind.Cover => "library_600x900.jpg", Kind.Banner => "library_hero.jpg", _ => "logo.png" };
-        string cache = Path.Combine(root, "appcache", "librarycache");
-        string legacy = Path.Combine(cache, $"{game.Id}_{name}");
-        if (File.Exists(legacy)) return new Choice($"{game.Title} · Steam cache", legacy);
-        string modern = Path.Combine(cache, game.Id.ToString());
-        if (Directory.Exists(modern) && Directory.EnumerateFiles(modern, name, SearchOption.AllDirectories).FirstOrDefault() is { } local)
-            return new Choice($"{game.Title} · Steam cache", local);
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            string cache = Path.Combine(root, "appcache", "librarycache");
+            string legacy = Path.Combine(cache, $"{game.Id}_{name}");
+            if (File.Exists(legacy)) return new Choice($"{game.Title} · Steam cache", legacy);
+            string modern = Path.Combine(cache, game.Id.ToString());
+            if (Directory.Exists(modern) && Directory.EnumerateFiles(modern, name, SearchOption.AllDirectories).FirstOrDefault() is { } local)
+                return new Choice($"{game.Title} · Steam cache", local);
+        }
         return new Choice($"{game.Title} · Steam", $"https://cdn.cloudflare.steamstatic.com/steam/apps/{game.Id}/{name}");
     }
 
