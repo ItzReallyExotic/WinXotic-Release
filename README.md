@@ -9,6 +9,23 @@
 
 **[Download WinXotic v2.0.0 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/download/v2.0.0/WinXotic-v2.0.0-windows-x64.zip)** · [Release notes](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v2.0.0)
 
+## Lightweight on the Ally X
+
+**About 108 MiB of RAM and 0.06% of total CPU capacity at idle.** That’s what the v2.0.0 WinXotic process used in a 10-second sample on a ROG Ally X after startup, with the HUD hidden. The **60.7 MB download** includes the Windows x64 runtime and AMD bridge. Background trailer playback and media downloads use additional resources while active.
+
+WinXotic runs from the extracted folder, can start quietly in the tray, and stops trailer playback when you leave the library. Open the HUD when you want it and get a fullscreen game library, assisted ROM setup, cached trailers, and supported power, display, and AMD controls in one app.
+
+| Tool | What it offers |
+| --- | --- |
+| **WinXotic** | A tray-based HUD, cinematic Steam and ROM library, and supported hardware controls together. |
+| **Winhanced** | A broader handheld suite with storefront integration, an overlay, and a background service that supports features like sleep, wake, and game tracking. [Winhanced FAQ](https://winhanced.com/faq) |
+| **Handheld Companion** | A game library and quick controls, with extensive per-game profiles, controller mapping, and virtual controller options. [Handheld Companion](https://handheldcompanion.net/) |
+| **Playnite** | A game library manager with controller-friendly fullscreen browsing, emulator imports, and a theme and extension ecosystem. [Playnite](https://playnite.org/) |
+| **Armoury Crate SE** | ASUS’s Ally-specific library, Command Center, controller modes, and Aura lighting. [ASUS ROG support](https://rog.asus.com/us/support/faq/1050220/) |
+| **Legion Space** | Lenovo’s Legion Go companion with device-specific controller and performance quick settings. [Lenovo support](https://support.lenovo.com/gh/en/solutions/ht515677-introduction-to-legion-go-8apu1) |
+
+The table compares features. Only WinXotic was measured in the idle sample above.
+
 ## Quick start
 
 1. Download the **Windows x64 ZIP** above. In File Explorer, open **Downloads**, right-click the ZIP, and choose **Extract All**. Pick a permanent folder, such as **Documents → WinXotic**.
