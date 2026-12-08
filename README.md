@@ -9,8 +9,18 @@
 
 **[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
+<!-- winxotic-dev11-start -->
+## Newest preview · v3.1.1-dev.11
+
+[Download the Windows x64 setup wizard, portable ZIP, and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.11) · [Stable releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)
+
+Open **Add ROM** from Home or the fullscreen library, choose a file or folder and an emulator executable, then confirm. When you choose RetroArch, use the searchable dropdown to select an installed core. WinXotic keeps ROMs and companion files in their original locations.
+
+This unsigned preview expands profiles for Xbox, Xbox 360, Switch, Nintendo 3DS, Wii U, PS3 and other supported systems. It also adds KytyPS5 import and launch configuration. Emulator gameplay remains a separate check. See the release notes for details and verification.
+<!-- winxotic-dev11-end -->
+
 <!-- winxotic-dev9-start -->
-## Newest preview · v3.1.1-dev.9
+## Previous preview · v3.1.1-dev.9
 
 **WinXotic is a Windows x64 handheld companion** with a fullscreen game library, a left-docked Command Center, and device-specific controls for supported ASUS hardware. This unsigned preview focuses on reliable media jobs, ROM launching, and power coordination.
 
