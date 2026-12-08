@@ -9,6 +9,32 @@
 
 **[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
+<!-- winxotic-dev9-start -->
+## Newest preview · v3.1.1-dev.9
+
+**WinXotic is a Windows x64 handheld companion** with a fullscreen game library, a left-docked Command Center, and device-specific controls for supported ASUS hardware. This unsigned preview focuses on reliable media jobs, ROM launching, and power coordination.
+
+[Download the setup wizard, portable ZIP, and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.9) · [Stable releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)
+
+### Quick start
+
+1. Download **WinXotic-v3.1.1-dev.9-Setup-x64.exe** for the installation wizard. For portable use, extract the full x64 ZIP to a folder and launch `WinXotic.exe`.
+2. Open the WinXotic HUD and select **Home & Game Library**. Use **Add ROM** to select a ROM or folder and emulator executable, then confirm the import. Canceling keeps completed batches, and importing the folder again skips previously imported games.
+3. Open **Performance** for supported power, display, GPU, controller, and battery controls. Enable startup in WinXotic if you want it to run in the background when you sign in.
+
+### Changes in dev.9
+
+- **Media downloads:** Home and the fullscreen library share one queue. Canceling a job no longer drops unrelated artwork or trailer jobs. Cached trailer file checks run in the background.
+- **Dynamic TDP:** The sampling timer no longer overlaps its own callbacks. Dynamic adjustments pause during managed streaming and screen-off download profiles.
+- **ROM launch setup:** WinXotic stops before saving an entry if its configured emulator working directory is unavailable.
+
+### Verification
+
+Windows tests covered both ROM import flows, cancellation and recovery, a simulated emulator launch, and an isolated fullscreen library with 10,000 entries. In a separate 10,000-file fixture scan, the build committed 9,000 new entries in **3.64 seconds**. That measurement used small test files on local storage.
+
+Production emulators, live trailers and streams, and physical power, display, and controller behavior still need device testing. WinXotic builds on G-Helper and is distributed under GPLv3. This preview includes corresponding source, upstream notices, and SHA-256 checksums.
+<!-- winxotic-dev9-end -->
+
 ## WinXotic 3.1.0 at a glance
 
 | Area | What you can do |
