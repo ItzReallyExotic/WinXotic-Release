@@ -13,6 +13,7 @@ internal static class MediaDependencies
     private sealed record Release(string Version, string Url, string Sha256);
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(40) };
     private static readonly SemaphoreSlim Gate = new(1);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ValidatedVersions = new();
     private static readonly string Root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinXotic", "MediaTools");
     private static readonly Package[] Packages =
@@ -35,18 +36,35 @@ internal static class MediaDependencies
         if (package == null) return null;
         foreach (string suffix in new[] { "", ".previous" })
         {
-            string path = Path.Combine(Root, package.Name + suffix, name);
-            if (File.Exists(path)) return path;
+            string directory = Path.Combine(Root, package.Name + suffix);
+            if (!package.Executables.All(executable => File.Exists(Path.Combine(directory, executable)))) continue;
+            return Path.Combine(directory, name);
         }
         return null;
     }
 
     internal static string Status() => string.Join("   ·   ", Packages.Select(package =>
     {
+        if (ValidatedVersions.TryGetValue(package.Name, out string? validated)) return $"{package.Name}: {validated} (validated)";
         string? path = Find(package.Executables[0]);
-        return package.Name + ": " + (path != null && package.Executables.All(name => Find(name) != null)
-            ? Version(Path.GetDirectoryName(path)!) ?? "version unavailable" : "missing");
+        return package.Name + ": " + (path != null
+            ? Version(Path.GetDirectoryName(path)!) ?? "found, awaiting validation" : "checked on demand");
     }));
+
+    internal static async Task CheckInstalledAsync(CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            foreach (var package in Packages)
+            {
+                var tools = await ResolveExistingAsync(package, token).ConfigureAwait(false);
+                WinXoticHealth.Report(package.Name, tools == null ? "Unavailable" : "Healthy",
+                    tools == null ? "No validated executable set found" : "Executable version checks passed");
+            }
+        }
+        finally { Gate.Release(); }
+    }
 
     private static string? Version(string directory)
     {
@@ -70,7 +88,7 @@ internal static class MediaDependencies
 
     internal static void RequestMaintenance()
     {
-        if (Gameplay || (!AppConfig.Is("cosmic_media_auto_install") && !AppConfig.Is("cosmic_media_auto_update"))
+        if (BackgroundActivity.DownloadsDeferred || (!AppConfig.Is("cosmic_media_auto_install") && !AppConfig.Is("cosmic_media_auto_update"))
             || Interlocked.Exchange(ref idleCheckQueued, 1) != 0) return;
         _ = Task.Run(async () =>
         {
@@ -93,8 +111,46 @@ internal static class MediaDependencies
         finally { Gate.Release(); }
     }
 
-    private static readonly Dictionary<string, DateTime> Verified = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (DateTime Updated, string Version)> Verified = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, (long Time, string Error)> ProvisioningFailures = new();
+
+    private static async Task<string[]?> ResolveExistingAsync(Package package, CancellationToken token)
+    {
+        string active = Path.Combine(Root, package.Name);
+        string key = package.Name switch { "FFmpeg" => "cosmic_ffmpeg", "Deno" => "cosmic_deno", _ => "cosmic_ytdlp" };
+        string configured = AppConfig.GetString(key) ?? "";
+        var directories = new List<string>();
+        if (Path.IsPathFullyQualified(configured)) directories.Add(Path.GetDirectoryName(configured)!);
+        directories.AddRange([active, active + ".previous", Path.Combine(AppContext.BaseDirectory, "Tools"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")]);
+        if (package.Name == "FFmpeg")
+        {
+            directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ffmpeg", "bin"));
+            directories.Add(Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "ffmpeg", "bin"));
+        }
+        directories.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Select(path => path.Trim().Trim('"')).Where(Path.IsPathFullyQualified));
+        foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var tools = package.Executables.Select(file => Path.Combine(directory, file)).ToArray();
+            if (Path.IsPathFullyQualified(configured) && directory == Path.GetDirectoryName(configured))
+                tools[0] = configured;
+            if (!tools.All(File.Exists)) continue;
+            try
+            {
+                foreach (string tool in tools) await VerifyAsync(tool, token).ConfigureAwait(false);
+                ValidatedVersions[package.Name] = Verified[tools[0]].Version;
+                return tools;
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                Logger.WriteLine($"{package.Name} failed validation in {directory}: {ex.Message}");
+            }
+        }
+
+        ValidatedVersions.TryRemove(package.Name, out _);
+        return null;
+    }
 
     internal static async Task<string[]> RequireAsync(string name, CancellationToken token)
     {
@@ -103,35 +159,7 @@ internal static class MediaDependencies
         try
         {
             string active = Path.Combine(Root, package.Name);
-            string key = package.Name switch { "FFmpeg" => "cosmic_ffmpeg", "Deno" => "cosmic_deno", _ => "cosmic_ytdlp" };
-            string configured = AppConfig.GetString(key) ?? "";
-            var directories = new List<string>();
-            if (Path.IsPathFullyQualified(configured)) directories.Add(Path.GetDirectoryName(configured)!);
-            directories.AddRange([active, active + ".previous", Path.Combine(AppContext.BaseDirectory, "Tools"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")]);
-            if (name == "FFmpeg")
-            {
-                directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ffmpeg", "bin"));
-                directories.Add(Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "ffmpeg", "bin"));
-            }
-            directories.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-                .Select(path => path.Trim().Trim('"')).Where(Path.IsPathFullyQualified));
-            foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                var tools = package.Executables.Select(file => Path.Combine(directory, file)).ToArray();
-                if (Path.IsPathFullyQualified(configured) && directory == Path.GetDirectoryName(configured))
-                    tools[0] = configured;
-                if (!tools.All(File.Exists)) continue;
-                try
-                {
-                    foreach (string tool in tools) await VerifyAsync(tool, token).ConfigureAwait(false);
-                    return tools;
-                }
-                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
-                {
-                    Logger.WriteLine($"{name} failed validation in {directory}: {ex.Message}");
-                }
-            }
+            if (await ResolveExistingAsync(package, token).ConfigureAwait(false) is { } existing) return existing;
 
             if (Gameplay) throw new IOException($"{name} setup will resume after gameplay.");
             if (ProvisioningFailures.TryGetValue(name, out var failure) && Environment.TickCount64 - failure.Time < 45_000)
@@ -157,10 +185,10 @@ internal static class MediaDependencies
     private static async Task VerifyAsync(string path, CancellationToken token)
     {
         var updated = File.GetLastWriteTimeUtc(path);
-        if (!Verified.TryGetValue(path, out var checkedAt) || updated != checkedAt)
+        if (!Verified.TryGetValue(path, out var previous) || updated != previous.Updated)
         {
-            await ProbeAsync(path, token).ConfigureAwait(false);
-            Verified[path] = updated;
+            string version = await ProbeAsync(path, token).ConfigureAwait(false);
+            Verified[path] = (updated, version);
         }
     }
 
@@ -184,12 +212,13 @@ internal static class MediaDependencies
             var errors = new List<string>();
             foreach (var package in Packages)
             {
-                if (automatic && Gameplay) break;
+                if (automatic && BackgroundActivity.DownloadsDeferred) break;
                 token.ThrowIfCancellationRequested();
                 try
                 {
                     string active = Path.Combine(Root, package.Name);
                     string previous = active + ".previous";
+                    if (repair && await ResolveExistingAsync(package, token).ConfigureAwait(false) != null) continue;
                     if (!Directory.Exists(active) && Directory.Exists(previous)) Directory.Move(previous, active);
                     bool present = package.Executables.All(name => File.Exists(Path.Combine(active, name)));
                     if (automatic && !AppConfig.Is(present ? "cosmic_media_auto_update" : "cosmic_media_auto_install")) continue;
@@ -244,6 +273,7 @@ internal static class MediaDependencies
     private static async Task InstallAsync(Package package, Release release, string active, string previous, bool automatic,
         CancellationToken token)
     {
+        using var downloadActivity = BackgroundActivity.TrackDownload();
         if (!Regex.IsMatch(release.Sha256, "^[a-fA-F0-9]{64}$")) throw new IOException("The release checksum is missing.");
         string stage = active + ".stage";
         if (Directory.Exists(stage)) Directory.Delete(stage, true);
@@ -265,7 +295,7 @@ internal static class MediaDependencies
                 timeout.CancelAfter(TimeSpan.FromMinutes(8));
                 while ((read = await source.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
                 {
-                    if (automatic && Gameplay) return;
+                    if (automatic && BackgroundActivity.DownloadsDeferred) return;
                     bytes += read;
                     if (bytes > 300L * 1024 * 1024) throw new IOException("The dependency exceeds 300 MB.");
                     await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
@@ -298,7 +328,7 @@ internal static class MediaDependencies
 
             await File.WriteAllTextAsync(Path.Combine(stage, "version.txt"), release.Version, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (automatic && Gameplay) return;
+            if (automatic && BackgroundActivity.DownloadsDeferred) return;
             if (Directory.Exists(active))
             {
                 if (Directory.Exists(previous)) Directory.Delete(previous, true);
@@ -307,6 +337,7 @@ internal static class MediaDependencies
             try
             {
                 Directory.Move(stage, active);
+                downloadActivity.Complete();
                 Interlocked.Increment(ref generation);
             }
             catch
@@ -318,7 +349,7 @@ internal static class MediaDependencies
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
 
-    private static async Task ProbeAsync(string path, CancellationToken token)
+    private static async Task<string> ProbeAsync(string path, CancellationToken token)
     {
         var info = new ProcessStartInfo(path, Path.GetFileName(path).StartsWith("ff", StringComparison.Ordinal) ? "-version" : "--version")
         {
@@ -338,7 +369,9 @@ internal static class MediaDependencies
             throw new IOException("The dependency did not respond to its version check.");
         }
         await stderr.ConfigureAwait(false);
-        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(await stdout.ConfigureAwait(false)))
+        string versionLine = (await stdout.ConfigureAwait(false)).Split('\n')[0].Trim();
+        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(versionLine))
             throw new IOException($"{Path.GetFileName(path)} failed its version check.");
+        return versionLine.Length > 70 ? versionLine[..70] : versionLine;
     }
 }

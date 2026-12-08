@@ -1,4 +1,4 @@
-﻿using GHelper.Gpu.AMD;
+using GHelper.Gpu.AMD;
 using GHelper.Helpers;
 using GHelper.Input;
 using GHelper.Mode;
@@ -51,7 +51,8 @@ namespace GHelper.Ally
         static int tdpStable = tdpMin;
         static int tdpCurrent = -1;
 
-        static bool autoTDP = false;
+        static volatile bool autoTDP = false;
+        private static int timerRunning;
 
         static int fpsLimit = -1;
 
@@ -350,7 +351,7 @@ namespace GHelper.Ally
             if (tdp > max) tdp = max;
 
             if (tdp == tdpCurrent) return;
-            if (!autoTDP) return;
+            if (!MayAdjustTdp()) return;
 
             Program.acpi.DeviceSet(AsusACPI.PPT_APUA0, tdp, log);
             Program.acpi.DeviceSet(AsusACPI.PPT_APUA3, tdp, null);
@@ -361,6 +362,16 @@ namespace GHelper.Ally
 
         private void Timer_Elapsed(object? sender, System.Timers.ElapsedEventArgs e)
         {
+            if (Interlocked.Exchange(ref timerRunning, 1) != 0) return;
+            try { SampleControllerAndPower(); }
+            finally { Volatile.Write(ref timerRunning, 0); }
+        }
+
+        private static bool MayAdjustTdp() => autoTDP && !BackgroundActivity.Streaming &&
+            AppConfig.Get("cosmic_screen_off_applied_mode", -1) < 0;
+
+        private void SampleControllerAndPower()
+        {
             if (!autoTDP && _mode != ControllerMode.Auto) return;
 
             float fps = amdControl.GetFPS();
@@ -368,7 +379,7 @@ namespace GHelper.Ally
 
             int targetFps = autoTDP ? AppConfig.Get("cosmic_target_fps", 0) : 0;
             if (targetFps is < 30 or > 120) targetFps = fpsLimit;
-            if (autoTDP && targetFps is >= 30 and <= 120 && fps > 0)
+            if (MayAdjustTdp() && targetFps is >= 30 and <= 120 && float.IsFinite(fps) && fps > 0)
             {
                 int power = amdControl.GetiGpuPower();
                 //Debug.WriteLine($"{power}: {fps}");
@@ -387,12 +398,17 @@ namespace GHelper.Ally
                     SetTDP(tdp + 1, $"AutoTDP+ [{power}]{fps}");
                 }
 
-                if (_downCount >= 8 && power < tdp)
+                if (_downCount >= 8 && power >= 0 && power < tdp)
                 {
                     _upCount = 0;
                     _downCount--;
                     SetTDP(tdp - 1, $"AutoTDP- [{power}]{fps}");
                 }
+            }
+
+            else
+            {
+                _upCount = _downCount = 0;
             }
 
             if (_mode == ControllerMode.Auto)

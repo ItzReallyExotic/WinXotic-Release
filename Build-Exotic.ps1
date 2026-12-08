@@ -1,6 +1,9 @@
 param(
     [string]$AdlxSdkRoot,
-    [string]$NativeGenerator
+    [string]$NativeGenerator,
+    [string]$PublishOutput,
+    [string]$PublisherSubject,
+    [string]$PublisherIssuer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,3 +54,16 @@ $exe = Join-Path $output 'WinXotic.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Build succeeded but WinXotic.exe was not found at $exe." }
 Copy-Item $bridge (Join-Path $output 'ExoticAdlxBridge.dll') -Force
 Write-Host "Build complete. Launch: $exe" -ForegroundColor Green
+
+if ($PublishOutput) {
+    $publishOptions = @()
+    if ($PublisherSubject -or $PublisherIssuer) {
+        if (!$PublisherSubject -or !$PublisherIssuer) { throw 'Specify both update publisher identity fields.' }
+        # Use environment-backed MSBuild properties to keep certificate DN punctuation intact.
+        $env:WinXoticPublisherSubject = $PublisherSubject
+        $env:WinXoticPublisherIssuer = $PublisherIssuer
+    }
+    dotnet publish $project -c Release -r win-x64 --self-contained true -p:Platform=x64 --output $PublishOutput
+    if ($LASTEXITCODE -ne 0) { throw 'WinXotic publish failed.' }
+    Copy-Item $bridge,(Join-Path $root 'LICENSE'),(Join-Path $root 'NOTICE.md'),(Join-Path $root 'README.md') -Destination $PublishOutput -Force
+}

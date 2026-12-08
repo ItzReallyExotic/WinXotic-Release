@@ -214,7 +214,11 @@ namespace GHelper
             checkStartup.CheckedChanged += CheckStartup_CheckedChanged;
 
             labelVersion.Click += LabelVersion_Click;
-            labelVersion.ForeColor = Color.FromArgb(128, Color.Gray);
+            labelVersion.ForeColor = CosmicAccent;
+            labelVersion.Font = CosmicTypography.Primary;
+            labelVersion.Dock = DockStyle.Fill;
+            labelVersion.TabStop = false;
+            labelVersion.AccessibleDescription = "About WinXotic";
 
             buttonOptimized.MouseMove += ButtonOptimized_MouseHover;
             buttonOptimized.MouseLeave += ButtonGPU_MouseLeave;
@@ -551,16 +555,17 @@ namespace GHelper
 
         private void ButtonOverlay_Click(object? sender, EventArgs e)
         {
-            if (overlayForm == null || overlayForm.Text == "")
+            if (overlayForm is { IsDisposed: false } || ScreenNavigation.HasChildRoute(this)) return;
+            using var overlay = new OverlayConfig();
+            overlayForm = overlay;
+            try
             {
-                overlayForm = new OverlayConfig();
-                AddOwnedForm(overlayForm);
+                ScreenNavigation.Show(this, overlay);
             }
-
-            if (overlayForm.Visible)
-                overlayForm.Close();
-            else
-                overlayForm.Show();
+            finally
+            {
+                overlayForm = null;
+            }
         }
 
         private void ButtonHandheld_Click(object? sender, EventArgs e)
@@ -578,7 +583,7 @@ namespace GHelper
             else
             {
                 //handheldForm.FormPosition();
-                handheldForm.Show();
+                GHelper.UI.ScreenNavigation.Open(this, handheldForm);
             }
         }
 
@@ -726,7 +731,7 @@ namespace GHelper
             }
             else
             {
-                updatesForm.Show();
+                GHelper.UI.ScreenNavigation.Open(this, updatesForm);
             }
         }
 
@@ -748,12 +753,16 @@ namespace GHelper
 
             if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam == (IntPtr)NativeMethods.PBT_APMSUSPEND)
             {
+                screenOffDownloads?.Cancel();
                 Logger.WriteLine("System Suspend");
+                Library.QuickResumeSession.PrepareSleepAsync().GetAwaiter().GetResult();
                 GPUModeControl.suspended = true;
                 Program.modeControl.SleepReset();
                 m.Result = (IntPtr)1;
             }
 
+            if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam == (IntPtr)NativeMethods.PBT_APMRESUMESUSPEND)
+                Library.QuickResumeSession.ResumeAfterSleep();
             if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam == (IntPtr)NativeMethods.PBT_APMRESUMEAUTOMATIC)
             {
                 Logger.WriteLine("System Resume");
@@ -796,12 +805,14 @@ namespace GHelper
                     switch (settings.Data)
                     {
                         case 0:
+                            OnDownloadDisplayState(0);
                             Logger.WriteLine("Monitor Power Off");
                             Aura.SleepBrightness();
                             XGM.NotifyShutdown();
                             Program.hardwareOverlay?.SuspendForDisplayOff();
                             break;
                         case 1:
+                            OnDownloadDisplayState(1);
                             Logger.WriteLine("Monitor Power On");
                             GPUModeControl.suspended = false;
                             Thread.Sleep(1000);
@@ -936,7 +947,7 @@ namespace GHelper
 
             InitContextMenuTheme();
 
-            if (Program.trayIcon is not null) Program.trayIcon.ContextMenuStrip = contextMenuStrip;
+            if (Program.trayIcon is not null) Program.trayIcon.ContextMenuStrip = null;
 
 
         }
@@ -976,7 +987,18 @@ namespace GHelper
 
         private void LabelVersion_Click(object? sender, EventArgs e)
         {
-            updateControl.Update();
+            using var about = new RForm { Text = "About WinXotic", ClientSize = new Size(470, 220), Padding = new Padding(16) };
+            var title = new CosmicHeading { Text = WinXoticVersion.Display, Font = CosmicTypography.Primary,
+                ForeColor = CosmicAccent, Dock = DockStyle.Top, Height = 38, TextAlign = ContentAlignment.MiddleLeft };
+            var description = new GHelper.UI.CosmicLabel { Text = WinXoticVersion.Channel +
+                " build\r\n\r\nIncludes work from G-Helper by Serge Serkov and contributors. See the bundled license and notices.",
+                Dock = DockStyle.Fill };
+            var releases = new RButton { Text = "WinXotic releases", Dock = DockStyle.Bottom, Height = 34 };
+            releases.Click += (_, _) => updateControl.Update();
+            about.Controls.Add(description);
+            about.Controls.Add(title);
+            about.Controls.Add(releases);
+            ScreenNavigation.Show(this, about);
         }
 
 
@@ -1084,7 +1106,7 @@ namespace GHelper
                 else
                 {
                     slashForm.FormPosition();
-                    slashForm.Show();
+                    GHelper.UI.ScreenNavigation.Open(this, slashForm);
                 }
 
                 return;
@@ -1103,7 +1125,7 @@ namespace GHelper
             else
             {
                 matrixForm.FormPosition();
-                matrixForm.Show();
+                GHelper.UI.ScreenNavigation.Open(this, matrixForm);
             }
 
         }
@@ -1167,7 +1189,7 @@ namespace GHelper
             else
             {
                 PositionHudDialog(extraForm);
-                extraForm.Show();
+                GHelper.UI.ScreenNavigation.Open(this, extraForm);
             }
         }
 
@@ -1198,7 +1220,7 @@ namespace GHelper
             else
             {
                 fansForm.FormPosition();
-                fansForm.Show();
+                GHelper.UI.ScreenNavigation.Open(this, fansForm);
                 fansForm.ToggleNavigation(index);
             }
 
@@ -1217,7 +1239,7 @@ namespace GHelper
                 AppConfig.Set(colorField, c.ToArgb());
                 SetAura();
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         private void ButtonKeyboardColor_Click(object? sender, EventArgs e)
@@ -1457,11 +1479,12 @@ namespace GHelper
         {
             try
             {
-                LosslessScalingHotkey.SendToggle();
+                LosslessScalingHotkey.SendToggle(LosslessScalingHotkey.Resolve(out _));
             }
             catch (Exception ex)
             {
-                Logger.WriteLine("Failed to send Lossless Scaling hotkey: " + ex);
+                Logger.WriteLine("Failed to send Lossless Scaling hotkey: " + ex.Message);
+                ShowMessage(ex.Message, "Lossless Scaling shortcut");
             }
         }
 
@@ -1617,7 +1640,9 @@ namespace GHelper
         /// </summary>
         public void HideAll()
         {
-            this.Hide();
+            fullscreenLibrary?.SuppressHudReturn();
+            Hide();
+            GHelper.UI.ScreenNavigation.DismissOwnedRoutes(this);
             if (fansForm != null && fansForm.Text != "") fansForm.Close();
             if (extraForm != null && extraForm.Text != "") extraForm.Close();
             if (updatesForm != null && updatesForm.Text != "") updatesForm.Close();
@@ -1636,10 +1661,8 @@ namespace GHelper
         /// </summary>
         public void ShowAll()
         {
-            this.Activate();
-            this.TopMost = true;
-            this.TopMost = AppConfig.Is("topmost");
-            if (TopMost) User32.SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
         }
 
         public DialogResult ShowMessage(string text, string title = "", MessageBoxButtons buttons = MessageBoxButtons.OK)
@@ -1647,10 +1670,12 @@ namespace GHelper
             DialogResult result = DialogResult.None;
             Invoke((MethodInvoker)delegate
             {
-                result = MessageBox.Show(this, text, title, buttons);
+                result = GHelper.UI.ScreenNavigation.Message(this, text, title, buttons);
             });
             return result;
         }
+
+        internal void OpenTrayActions() => GHelper.UI.ScreenNavigation.Menu(this, "WinXotic controls", contextMenuStrip.Items);
 
         /// <summary>
         /// Check if any of fans, keyboard, update, or itself has focus
@@ -2300,12 +2325,12 @@ namespace GHelper
                     return;
                 }
                 mouseSettings = new AsusMouseSettings(am);
-                mouseSettings.TopMost = AppConfig.Is("topmost");
+                mouseSettings.TopMost = false;
                 mouseSettings.FormClosed += MouseSettings_FormClosed;
                 mouseSettings.Disposed += MouseSettings_Disposed;
                 if (!mouseSettings.IsDisposed)
                 {
-                    mouseSettings.Show();
+                    GHelper.UI.ScreenNavigation.Open(this, mouseSettings);
                 }
                 else
                 {
@@ -2332,12 +2357,12 @@ namespace GHelper
                     return;
                 }
                 headsetSettings = new AsusHeadsetSettings(hs);
-                headsetSettings.TopMost = AppConfig.Is("topmost");
+                headsetSettings.TopMost = false;
                 headsetSettings.FormClosed += HeadsetSettings_FormClosed;
                 headsetSettings.Disposed += HeadsetSettings_Disposed;
                 if (!headsetSettings.IsDisposed)
                 {
-                    headsetSettings.Show();
+                    GHelper.UI.ScreenNavigation.Open(this, headsetSettings);
                 }
                 else
                 {
@@ -2360,12 +2385,12 @@ namespace GHelper
         {
             AsusKeyboardSettings.RequestReopen = ShowKeyboardSettings;
             keyboardSettings = new AsusKeyboardSettings(kb);
-            keyboardSettings.TopMost = AppConfig.Is("topmost");
+            keyboardSettings.TopMost = false;
             keyboardSettings.FormClosed += KeyboardSettings_FormClosed;
             keyboardSettings.Disposed += KeyboardSettings_Disposed;
             if (!keyboardSettings.IsDisposed)
             {
-                keyboardSettings.Show();
+                GHelper.UI.ScreenNavigation.Open(this, keyboardSettings);
             }
             else
             {

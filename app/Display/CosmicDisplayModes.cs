@@ -64,6 +64,27 @@ internal static class CosmicDisplayModes
         return false;
     }
 
+    internal static bool TryPreviewRefresh(string device, int refresh, out DisplayNative.DEVMODE previous)
+    {
+        if (!TryGetCurrentMode(device, out previous) || previous.dmDisplayFrequency == refresh) return false;
+        var size = SizeOf(previous);
+        foreach (var candidate in EnumerateModes(device, previous).Where(mode =>
+                     SizeOf(mode) == size && mode.dmDisplayFrequency == refresh))
+        {
+            var mode = candidate;
+            if (ApplyDisplayMode(device, ref mode, DisplayNative.DisplaySettingsFlags.CDS_TEST) != 0) continue;
+            if (ApplyDisplayMode(device, ref mode, 0) != 0) continue;
+            if (ScreenNative.GetRefreshRate(device) == refresh) return true;
+            RestoreResolution(device, previous);
+            return false;
+        }
+        return false;
+    }
+
+    internal static bool IsCurrentMode(string device, DisplayNative.DEVMODE previous, int requested) =>
+        TryGetCurrentMode(device, out var current) && current.dmDisplayFrequency == requested &&
+        SizeOf(current) == SizeOf(previous) && current.dmDisplayOrientation == previous.dmDisplayOrientation;
+
     internal static bool CommitResolution(string device, DisplayNative.DEVMODE mode) =>
         ApplyDisplayMode(device, ref mode, DisplayNative.DisplaySettingsFlags.CDS_UPDATEREGISTRY) == 0;
 

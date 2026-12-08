@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 namespace GHelper.Helpers
@@ -55,116 +55,48 @@ namespace GHelper.Helpers
         Controller
     }
 
-    public class ToastForm : OSDNativeForm
+    public sealed class ToastForm
     {
-
-        protected static string toastText = "Balanced";
-        protected static ToastIcon? toastIcon = null;
-
-        protected static System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
+        private Label? label;
 
         public ToastForm()
         {
-            timer.Tick += timer_Tick;
-            timer.Enabled = false;
-            timer.Interval = 2000;
-        }
-
-        private static readonly Font _toastFont = new Font("Segoe UI", 36f, FontStyle.Bold, GraphicsUnit.Pixel);
-        private static readonly SolidBrush _toastBrush = new SolidBrush(Color.FromArgb(150, Color.Black));
-        private static readonly SolidBrush _toastTextBrush = new SolidBrush(Color.White);
-        private static readonly StringFormat _toastFormat = new StringFormat
-        {
-            LineAlignment = StringAlignment.Center,
-            Alignment = StringAlignment.Center
-        };
-
-        protected override void PerformPaint(PaintEventArgs e)
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            e.Graphics.FillRoundedRectangle(_toastBrush, Bound, 10);
-
-            using Bitmap? icon = toastIcon switch
+            timer.Tick += (_, _) =>
             {
-                ToastIcon.BrightnessUp   => Properties.Resources.brightness_up,
-                ToastIcon.BrightnessDown => Properties.Resources.brightness_down,
-                ToastIcon.BacklightUp    => Properties.Resources.backlight_up,
-                ToastIcon.BacklightDown  => Properties.Resources.backlight_down,
-                ToastIcon.Microphone     => Properties.Resources.icons8_microphone_96,
-                ToastIcon.MicrophoneMute => Properties.Resources.icons8_mute_unmute_96,
-                ToastIcon.Touchpad       => Properties.Resources.icons8_touchpad_96,
-                ToastIcon.FnLock         => Properties.Resources.icons8_function,
-                ToastIcon.Battery        => Properties.Resources.icons8_charged_battery_96,
-                ToastIcon.Charger        => Properties.Resources.icons8_charging_battery_96,
-                ToastIcon.Controller     => Properties.Resources.icons8_controller_96,
-                _                        => null
+                timer.Stop();
+                label?.Hide();
+                if (Program.trayIcon is { } tray) tray.Text = "WinXotic";
             };
-
-            int shiftX = 0;
-
-            if (icon is not null)
-            {
-                e.Graphics.DrawImage(icon, 18, 18, 64, 64);
-                shiftX = 40;
-            }
-
-            e.Graphics.DrawString(toastText, _toastFont, _toastTextBrush,
-                new PointF(Bound.Width / 2 + shiftX, Bound.Height / 2), _toastFormat);
         }
-
-        public static void ReadText(string text)
-        {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = "PowerShell.exe";
-            startInfo.Arguments = $"-Command \"Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{text}')\"";
-            startInfo.CreateNoWindow = true;
-            Process.Start(startInfo);
-        }
-
 
         public void RunToast(string text, ToastIcon? icon = null)
         {
-
-            if (AppConfig.Is("disable_osd")) return;
-
-            Program.settingsForm.Invoke(delegate
-            {
-                //Hide();
-                timer.Stop();
-
-                toastText = text;
-                toastIcon = icon;
-
-                nint dpiContext = User32.SetThreadDpiAwarenessContext(User32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-
-                Screen screen1 = Screen.FromHandle(Handle);
-
-                Width = Math.Max(300, 100 + toastText.Length * 22);
-                Height = 100;
-                X = (screen1.Bounds.Width - Width) / 2;
-                Y = screen1.Bounds.Height - 300 - Height;
-
-                Show();
-                User32.SetThreadDpiAwarenessContext(dpiContext);
-
-                timer.Start();
-
-                //if (AppConfig.Is("narrator")) ReadText(text);
-
-                Program.settingsForm.AccessibilityObject.RaiseAutomationNotification(
-                    System.Windows.Forms.Automation.AutomationNotificationKind.ActionCompleted,
-                    System.Windows.Forms.Automation.AutomationNotificationProcessing.MostRecent,
-                    text);
-
-            });
-
-        }
-
-        private void timer_Tick(object? sender, EventArgs e)
-        {
-            //Debug.WriteLine("Toast end");
-            Hide();
+            if (AppConfig.Is("disable_osd") || Program.settingsForm is not { IsDisposed: false } settings) return;
+            if (settings.InvokeRequired) { settings.BeginInvoke(() => RunToast(text, icon)); return; }
             timer.Stop();
+            if (settings.Visible)
+            {
+                if (label == null)
+                {
+                    label = new UI.CosmicHeading { Font = UI.CosmicTypography.Command, Dock = DockStyle.Bottom, Height = 31, AutoEllipsis = true,
+                        TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.FromArgb(30, 33, 49),
+                        ForeColor = UI.RForm.CosmicAccent, AccessibleName = "WinXotic status" };
+                    settings.Controls.Add(label);
+                }
+                label.Text = text;
+                label.Show();
+                label.BringToFront();
+            }
+            else if (Program.trayIcon is { } tray)
+            {
+                string title = "WinXotic · " + text;
+                tray.Text = title[..Math.Min(title.Length, 63)];
+            }
+            timer.Start();
+            settings.AccessibilityObject.RaiseAutomationNotification(
+                System.Windows.Forms.Automation.AutomationNotificationKind.ActionCompleted,
+                System.Windows.Forms.Automation.AutomationNotificationProcessing.MostRecent, text);
         }
     }
 }

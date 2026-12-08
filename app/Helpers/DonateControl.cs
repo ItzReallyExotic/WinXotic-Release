@@ -92,7 +92,8 @@ namespace GHelper.Helpers
             }
 
             ApplyTheme();
-            _contextMenu.Show(_button, new Point(e.X, e.Y));
+            if (_button.FindForm() is { } owner)
+                ScreenNavigation.Menu(owner, "Support WinXotic", _contextMenu.Items);
         }
 
         private void Button_Click(object? sender, EventArgs e)

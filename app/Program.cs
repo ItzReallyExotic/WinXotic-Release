@@ -46,11 +46,54 @@ namespace GHelper
         [STAThread]
         public static void Main(string[] args)
         {
-            Application.SetHighDpiMode(HighDpiMode.SystemAware);
-            Application.EnableVisualStyles();
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                if (e.ExceptionObject is Exception exception) Logger.Capture("Unhandled background exception", exception);
+            };
+            TaskScheduler.UnobservedTaskException += (_, e) =>
+            {
+                Logger.Capture("Unobserved task exception", e.Exception);
+                e.SetObserved();
+            };
+            try { Run(args); }
+            catch (Exception ex)
+            {
+                Logger.Capture("Fatal application exception", ex);
+                Environment.ExitCode = 1;
+            }
+        }
 
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => Logger.WriteLine("Unhandled: " + e.ExceptionObject);
-            TaskScheduler.UnobservedTaskException += (s, e) => { Logger.WriteLine("Unobserved: " + e.Exception); e.SetObserved(); };
+        private static int handlingUiFailure;
+
+        private static void Run(string[] args)
+        {
+            if (Library.QuickResumeSession.RunGuard(args)) return;
+            if (args.Length == 1 && args[0] == "provision-playstation")
+            {
+                try
+                {
+                    if (Streaming.PlayStationBackend.Find() == null)
+                        Streaming.PlayStationBackend.InstallAsync(CancellationToken.None).GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
+                {
+                    Logger.WriteLine("PlayStation backend setup did not complete: " + ex.GetType().Name);
+                    Environment.ExitCode = 1;
+                }
+                return;
+            }
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) =>
+            {
+                if (Interlocked.Exchange(ref handlingUiFailure, 1) != 0) return;
+                Logger.Capture("Fatal UI exception", e.Exception);
+                Environment.ExitCode = 1;
+                try { Application.Exit(); }
+                finally { Application.ExitThread(); }
+            };
+            Application.EnableVisualStyles();
+            Application.SetDefaultFont(GHelper.UI.CosmicTypography.Body);
 
             string action = "";
             if (args.Length > 0) action = args[0];
@@ -109,7 +152,7 @@ namespace GHelper
 
             if (!acpi.IsConnected() && AppConfig.IsASUS() && !AppConfig.IsDesktop())
             {
-                DialogResult dialogResult = MessageBox.Show(Properties.Strings.ACPIError, Properties.Strings.StartupError, MessageBoxButtons.YesNo);
+                DialogResult dialogResult = GHelper.UI.ScreenNavigation.Message(Program.settingsForm, Properties.Strings.ACPIError, Properties.Strings.StartupError, MessageBoxButtons.YesNo);
                 if (dialogResult == DialogResult.Yes)
                 {
                     Process.Start(new ProcessStartInfo("https://www.asus.com/support/FAQ/1047338/") { UseShellExecute = true });
@@ -151,6 +194,7 @@ namespace GHelper
 
             ScreenControl.InitScreen();
 
+            SettingsForm.RestoreDownloadPowerProfile(initialize: true);
             SetAutoModes(init: true);
 
             powerSettleTimer.Elapsed += OnPowerSettled;
@@ -181,7 +225,7 @@ namespace GHelper
             });
             PeripheralsProvider.RegisterForDeviceEvents();
 
-            if (!backgroundStartup && (Environment.CurrentDirectory.Trim('\\') == Application.StartupPath.Trim('\\') || action.Length > 0))
+            if (action != "console" && !backgroundStartup && (Environment.CurrentDirectory.Trim('\\') == Application.StartupPath.Trim('\\') || action.Length > 0))
             {
                 SettingsToggle(false);
             }
@@ -216,7 +260,7 @@ namespace GHelper
                     });
                     break;
                 default:
-                    Task.Run(Startup.StartupCheck);
+                    if (action != "preview" && WinXoticVersion.Channel == "Stable") Task.Run(Startup.StartupCheck);
                     break;
             }
 
@@ -228,11 +272,23 @@ namespace GHelper
             if (AppConfig.IsOverlay())
                 hardwareOverlay?.StartOverlay();
 
+            WinXoticHealth.Report("Application lifecycle", "Healthy", "Startup initialization completed");
             Application.ApplicationExit += OnExit;
             Library.MediaDependencies.StartMaintenance();
+            if (action == "console")
+            {
+                Application.Idle += OpenConsoleAtStartup;
+            }
             Application.Run();
         }
 
+
+        private static void OpenConsoleAtStartup(object? sender, EventArgs e)
+        {
+            Application.Idle -= OpenConsoleAtStartup;
+            try { settingsForm.OpenFullscreenLibrary(showStartup: true); }
+            catch (Exception ex) { Logger.WriteLine("Console startup: " + ex.Message); }
+        }
 
         private static void SystemEvents_SessionEnding(object sender, SessionEndingEventArgs e)
         {
@@ -427,7 +483,7 @@ namespace GHelper
             {
                 // If helper window is not on top, this just focuses on the app again
                 // Pressing the ghelper button again will hide the app
-                if (checkForFocus && !settingsForm.HasAnyFocus(trayClick) && !AppConfig.Is("topmost"))
+                if (checkForFocus && !settingsForm.HasAnyFocus(trayClick))
                 {
                     settingsForm.ShowAll();
                 }
@@ -444,7 +500,6 @@ namespace GHelper
                 settingsForm.DockHud(screen);
                 settingsForm.Show();
                 settingsForm.ShowAll();
-                settingsForm.DockHud(screen);
                 settingsForm.VisualiseGPUMode();
             }
         }
@@ -453,6 +508,8 @@ namespace GHelper
         {
             if (e.Button == MouseButtons.Left)
                 SettingsToggle(trayClick: true);
+            else if (e.Button == MouseButtons.Right && !UI.ScreenNavigation.HasChildRoute(settingsForm))
+                settingsForm.OpenTrayActions();
 
         }
 
@@ -463,6 +520,7 @@ namespace GHelper
 
         static void OnExit(object sender, EventArgs e)
         {
+            WinXoticHealth.Report("Application lifecycle", "Healthy", "Shutdown started");
             AppConfig.Flush();
             if (trayIcon is not null)
             {

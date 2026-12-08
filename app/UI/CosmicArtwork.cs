@@ -16,6 +16,7 @@ internal static class CosmicArtwork
     }
 
     private sealed record Game(int Id, string Title);
+    private static readonly object CacheWrite = new();
     private const int MaxImageBytes = 15 * 1024 * 1024;
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -49,10 +50,16 @@ internal static class CosmicArtwork
     internal static Task<Image?> ReadCachedAsync(string executable, Kind kind, CancellationToken ct) => Task.Run(() =>
     {
         string path = Slots(executable, kind);
+        if (!File.Exists(path) && kind == Kind.Cover) path = GeneratedRecompCover(executable);
         if (!File.Exists(path)) return null;
-        try { return Decode(File.ReadAllBytes(path)); }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
-        { return null; }
+        try
+        {
+            if (new FileInfo(path).Length > MaxImageBytes)
+                throw new InvalidDataException("Cached image exceeds the size limit.");
+            return Decode(File.ReadAllBytes(path));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or InvalidDataException)
+        { Logger.WriteLine($"Cached {kind} image could not be decoded: {ex.GetType().Name}"); return null; }
     }, ct);
 
     internal static async Task<Image?> ReadThumbnailAsync(string executable, Kind kind, int maxSize, CancellationToken ct)
@@ -103,9 +110,10 @@ internal static class CosmicArtwork
         if (exact && games.Length != 1) return choices;
         string endpoint = kind switch { Kind.Cover => "grids", Kind.Banner => "heroes", _ => "logos" };
         string filters = kind == Kind.Cover ? "&dimensions=600x900,660x930,342x482" : "";
+        string mimes = kind == Kind.Logo ? "" : "&mimes=image/jpeg,image/png";
         foreach (var game in games)
         {
-            using var artJson = await RequestJson($"{endpoint}/game/{game.Id}?types=static&mimes=image/jpeg,image/png&nsfw=false&humor=false{filters}",
+            using var artJson = await RequestJson($"{endpoint}/game/{game.Id}?types=static&nsfw=false&humor=false{mimes}{filters}",
                 key, ct);
             int number = 0;
             foreach (var item in artJson.RootElement.GetProperty("data").EnumerateArray().Take(exact ? 1 : 5))
@@ -162,13 +170,96 @@ internal static class CosmicArtwork
             {
                 image.Save(temporary, System.Drawing.Imaging.ImageFormat.Png);
                 ct.ThrowIfCancellationRequested();
-                try { File.Move(temporary, path, replace); }
+                try { lock (CacheWrite) File.Move(temporary, path, replace); }
                 catch (IOException) when (!replace && File.Exists(path)) { }
             }
             finally { File.Delete(temporary); }
         }, ct);
     }
 
+    internal static async Task<bool> RepairInvalidAsync(string path, string source, CancellationToken token)
+    {
+        byte[] replacement = await ReadSourceAsync(source, token).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            using var image = Decode(replacement);
+            string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string original = path + "." + Guid.NewGuid().ToString("N") + ".invalid";
+            try
+            {
+                image.Save(stage, System.Drawing.Imaging.ImageFormat.Png);
+                lock (CacheWrite)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!File.Exists(path)) return false;
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        if (info.Length <= MaxImageBytes)
+                        {
+                            using var current = Decode(File.ReadAllBytes(path));
+                            return false;
+                        }
+                    }
+                    catch (ArgumentException) { }
+                    catch (InvalidDataException) { }
+                    WinXoticHealth.Report("Artwork cache", "Recovering", "Replacing an invalid cached image");
+                    File.Replace(stage, path, original);
+                    try
+                    {
+                        using var verified = Decode(File.ReadAllBytes(path));
+                        if (verified.Size != image.Size) throw new InvalidDataException("Reopened artwork dimensions changed.");
+                    }
+                    catch
+                    {
+                        File.Replace(original, path, null);
+                        throw;
+                    }
+                    WinXoticHealth.Report("Artwork cache", "Recovered", "Replacement decoded from committed cache; original retained");
+                    return true;
+                }
+            }
+            finally { File.Delete(stage); }
+        }, token).ConfigureAwait(false);
+    }
+
+    private static string GeneratedRecompCover(string executable) => Path.Combine(
+        Path.GetDirectoryName(Slots(executable, Kind.Cover))!, "Recomp-generated.png");
+
+    internal static Task GenerateRecompCoverAsync(string executable, string title, CancellationToken token) => Task.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        string path = GeneratedRecompCover(executable);
+        if (File.Exists(path) || File.Exists(Slots(executable, Kind.Cover))) return;
+        using var cover = new Bitmap(360, 540);
+        using var graphics = Graphics.FromImage(cover);
+        using var background = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, 360, 540),
+            Color.FromArgb(15, 66, 81), Color.FromArgb(17, 10, 40), 58f);
+        graphics.FillRectangle(background, 0, 0, 360, 540);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var accent = new Pen(Color.FromArgb(123, 72, 236, 222), 2);
+        graphics.DrawEllipse(accent, 81, 100, 198, 198);
+        graphics.DrawEllipse(accent, 100, 119, 160, 160);
+        using var icon = Icon.ExtractAssociatedIcon(executable);
+        if (icon != null) graphics.DrawIcon(icon, new Rectangle(141, 160, 78, 78));
+        using var face = new Font("Segoe UI", 22, FontStyle.Bold);
+        using var caption = new Font("Segoe UI", 10, FontStyle.Bold);
+        TextRenderer.DrawText(graphics, title, face, new Rectangle(26, 321, 308, 145), Color.White,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(graphics, "RECOMPILED", caption, new Rectangle(20, 475, 320, 30),
+            Color.FromArgb(133, 247, 234), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            cover.Save(temporary, System.Drawing.Imaging.ImageFormat.Png);
+            token.ThrowIfCancellationRequested();
+            try { File.Move(temporary, path, overwrite: false); }
+            catch (IOException) when (File.Exists(path)) { }
+        }
+        finally { File.Delete(temporary); }
+    }, token);
     private static async Task<byte[]> ReadSourceAsync(string source, CancellationToken ct)
     {
         if (Path.IsPathFullyQualified(source))
@@ -182,7 +273,7 @@ internal static class CosmicArtwork
         }
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !(uri.Host.EndsWith(".steamgriddb.com", StringComparison.OrdinalIgnoreCase) ||
-              uri.Host.EndsWith(".steamstatic.com", StringComparison.OrdinalIgnoreCase)))
+              uri.Host.EndsWith(".steamstatic.com", StringComparison.OrdinalIgnoreCase) || uri.Host == "images.igdb.com"))
             throw new IOException("The artwork provider returned an unsupported image URL.");
 
         using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);

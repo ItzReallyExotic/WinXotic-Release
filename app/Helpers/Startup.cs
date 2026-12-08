@@ -1,4 +1,4 @@
-﻿using GHelper.Helpers;
+using GHelper.Helpers;
 using Microsoft.Win32.TaskScheduler;
 using System.Diagnostics;
 using System.Reflection;
@@ -205,7 +205,7 @@ public class Startup
             {
                 Logger.WriteLine("Can't create startup task: " + ex.Message);
                 if (ProcessHelper.IsUserAdministrator())
-                    MessageBox.Show("WinXotic could not create its startup task. Check the existing entry in Windows Task Scheduler.", "WinXotic Startup", MessageBoxButtons.OK);
+                    GHelper.UI.ScreenNavigation.Message(GHelper.Program.settingsForm, "WinXotic could not create its startup task. Check the existing entry in Windows Task Scheduler.", "WinXotic Startup", MessageBoxButtons.OK);
                 else
                     ProcessHelper.RunAsAdmin();
             }
@@ -227,7 +227,7 @@ public class Startup
             catch (Exception)
             {
                 if (ProcessHelper.IsUserAdministrator())
-                    MessageBox.Show("WinXotic could not remove its startup task. Check the existing entry in Windows Task Scheduler.", "WinXotic Startup", MessageBoxButtons.OK);
+                    GHelper.UI.ScreenNavigation.Message(GHelper.Program.settingsForm, "WinXotic could not remove its startup task. Check the existing entry in Windows Task Scheduler.", "WinXotic Startup", MessageBoxButtons.OK);
                 else
                     ProcessHelper.RunAsAdmin();
             }

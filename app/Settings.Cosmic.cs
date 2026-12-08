@@ -13,8 +13,10 @@ public partial class SettingsForm
     private RButton? cosmicRis;
     private Label? cosmicBattery;
     private Label? cosmicBatteryRuntime;
+    private readonly Battery.BatteryIntelligence cosmicBatteryEstimate = new();
     private CosmicLibraryForm? fullscreenLibrary;
     private Action? returnToPerformance;
+    private Action? refreshHomeGames;
 
     internal void RefreshCosmicFrameSync()
     {
@@ -38,9 +40,15 @@ public partial class SettingsForm
 
     private void InitializeCosmicPages()
     {
-        AddCosmicAction(HudPage.Home, HudGlyph.Controller, "Open fullscreen library", OpenFullscreenLibrary);
-        AddCosmicLauncher(HudPage.Home, "Game Library", true);
+        InitializeExoticRemote();
+        AddCosmicAction(HudPage.SmartLibrary, HudGlyph.Shortcuts, "Find and import games", async () => await OpenSharedImporterAsync(false));
+        AddCosmicAction(HudPage.Recompiled, HudGlyph.Controller, "Import existing recompilations", async () => await OpenSharedImporterAsync(true));
+        AddCosmicAction(HudPage.Recompiled, HudGlyph.Home, "Browse the game library", () => OpenFullscreenLibrary());
+        AddCosmicAction(HudPage.Home, HudGlyph.Controller, "Open fullscreen library", () => OpenFullscreenLibrary(), fullWidth: true);
         AddCosmicAction(HudPage.Home, HudGlyph.Home, "Open Steam Library", () => OpenCosmicTarget("steam://open/games"));
+        AddCosmicAction(HudPage.Home, HudGlyph.Controller, "Add ROM", async () => await OpenSharedImporterAsync(recompiledOnly: false, romOnly: true));
+        AddGameShelf(HudPage.Home);
+        AddGameShelf(HudPage.Recompiled);
         AddCosmicLauncher(HudPage.Shortcuts, "Application Shortcuts", false);
 
         AddCosmicAction(HudPage.Capture, HudGlyph.Capture, "Take a screenshot", () =>
@@ -94,19 +102,72 @@ public partial class SettingsForm
         var opacity = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "HUD opacity" };
         opacity.Items.AddRange(["85%", "90%", "94%", "97%", "100%"]);
         int[] levels = [85, 90, 94, 97, 100];
-        opacity.SelectedIndex = Math.Max(0, Array.IndexOf(levels, (int)Math.Round(Opacity * 100)));
+        opacity.SelectedIndex = Math.Max(0, Array.IndexOf(levels, AppConfig.Get("cosmic_opacity", 94)));
         opacity.SelectedIndexChanged += (_, _) =>
         {
             int value = levels[opacity.SelectedIndex];
             AppConfig.Set("cosmic_opacity", value);
-            Opacity = value / 100d;
+            ApplyCosmicHudLayers();
         };
-        AddHudSection(CosmicStack(accent, opacity), HudPage.Settings, HudGlyph.Sun, "Cosmic theme");
+        AddHudSection(CosmicStack(accent, opacity, CosmicControl("Cosmic Live & Appearance", OpenCosmicAppearance)),
+            HudPage.Settings, HudGlyph.Sun, "Cosmic theme");
+        AddHudSection(CosmicStack(
+            ActivityToggle("Pause background downloads", "exotic_downloads_paused"),
+            ActivityToggle("Gaming priority", "exotic_gaming_priority", defaultOn: true),
+            ActivityToggle("Pause save synchronization", ExoticSaveSync.Paused)),
+            HudPage.Quick, HudGlyph.Tools, "Background Activity", HudFilter.System);
+        AddHudSection(CosmicStack(
+            ActivityToggle("Automatic Save Sync", ExoticSaveSync.Enabled),
+            ActivityToggle("Sync before launch", ExoticSaveSync.Before, defaultOn: true),
+            ActivityToggle("Sync after closing", ExoticSaveSync.After, defaultOn: true),
+            CosmicControl("Manage game saves and devices", OpenSaveSyncManagement)),
+            HudPage.SyncSave, HudGlyph.Streaming, "Save Sync");
+        var lossless = new TextBox { PlaceholderText = "Example: Ctrl+Alt+F9", AccessibleName = "Lossless Scaling shortcut override",
+            Text = AppConfig.GetString(LosslessScalingHotkey.OverrideSetting, "") };
+        var losslessStatus = CreateHudLabel("", 9, HudMuted);
+        losslessStatus.Height = HudPixels(34);
+        void ShowLosslessShortcut()
+        {
+            try
+            {
+                var chord = LosslessScalingHotkey.Resolve(out var source);
+                losslessStatus.Text = $"{chord.Label} ({source})";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                losslessStatus.Text = "Shortcut unavailable. Enter an override.";
+            }
+        }
+        var saveLossless = CosmicControl("Save shortcut override", () =>
+        {
+            if (!LosslessScalingHotkey.TryParse(lossless.Text.Trim(), out var chord))
+            {
+                losslessStatus.Text = "Enter a shortcut such as Ctrl+Alt+F9.";
+                return;
+            }
+            AppConfig.Set(LosslessScalingHotkey.OverrideSetting, chord.Label);
+            ShowLosslessShortcut();
+        });
+        var detectLossless = CosmicControl("Follow Lossless Scaling", () =>
+        {
+            lossless.Clear();
+            AppConfig.Set(LosslessScalingHotkey.OverrideSetting, "");
+            ShowLosslessShortcut();
+        });
+        AddHudSection(CosmicStack(losslessStatus, lossless, saveLossless, detectLossless),
+            HudPage.Settings, HudGlyph.Scale, "Lossless Scaling shortcut");
+        ShowLosslessShortcut();
+        AddCosmicAction(HudPage.Settings, HudGlyph.Tools, "Health & Diagnostics", async () => await OpenDiagnosticsAsync());
+        var updates = CosmicControl("Updates", () => updateControl.Update());
+        updates.Dock = DockStyle.Top;
+        panelVersion.Controls.Add(updates);
         AddCosmicSettings();
 
     }
 
-    private void OpenFullscreenLibrary()
+    internal void ReturnToPerformance() => returnToPerformance?.Invoke();
+
+    internal void OpenFullscreenLibrary(bool showStartup = false, string? selectedGame = null, bool launchSelectedGame = false)
     {
         if (fullscreenLibrary is { IsDisposed: false })
         {
@@ -121,23 +182,413 @@ public partial class SettingsForm
             () =>
             {
                 if (IsDisposed || Disposing) return;
-                returnToPerformance?.Invoke();
                 Show();
                 ShowAll();
+            }, showStartup, cosmicLive, backgroundMedia) { InitialGamePath = selectedGame, LaunchInitialGame = launchSelectedGame };
+        ScreenNavigation.OpenFullscreen(this, fullscreenLibrary);
+        fullscreenLibrary.FormClosed += (_, _) =>
+        {
+            if (!IsDisposed && IsHandleCreated) BeginInvoke(() =>
+            {
+                UpdateCosmicLiveActivity();
+                refreshHomeGames?.Invoke();
             });
-        HideAll();
-        fullscreenLibrary.Show(this);
+        };
+        UpdateCosmicLiveActivity();
     }
 
+    private void AddGameShelf(HudPage page)
+    {
+        bool recompiled = page == HudPage.Recompiled;
+        const int columns = 3;
+        const int batchSize = 18;
+        var covers = new TableLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top,
+            ColumnCount = columns, GrowStyle = TableLayoutPanelGrowStyle.AddRows
+        };
+        for (int index = 0; index < columns; index++)
+            covers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
+
+        var empty = CreateHudLabel(recompiled ? "Looking for installed recompilations…" : "Games appear here after you play them.", 10, HudMuted);
+        empty.Height = HudPixels(30);
+        var section = CosmicStack(covers, empty);
+        var viewport = hudViewport!;
+        (LibraryGame Game, DateTimeOffset Played, bool InLibrary)[] recent = [];
+        var checkedCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var coverTiles = new Dictionary<string, PictureBox>(StringComparer.OrdinalIgnoreCase);
+        var artworkLookup = new SemaphoreSlim(1);
+        CancellationTokenSource? artwork = null;
+
+        void LoadMore()
+        {
+            if (artwork == null || covers.Controls.Count >= recent.Length) return;
+            var token = artwork.Token;
+            int start = covers.Controls.Count;
+            covers.SuspendLayout();
+            try
+            {
+                foreach (var item in recent.Skip(start).Take(batchSize))
+                {
+                    var game = item.Game;
+                    int index = covers.Controls.Count;
+                    if (index % columns == 0)
+                        covers.RowStyles.Add(new RowStyle(SizeType.Absolute, HudPixels(156)));
+                    var tile = new Panel
+                    {
+                        Dock = DockStyle.Fill, Height = HudPixels(150), Margin = new Padding(HudPixels(3)),
+                        Padding = new Padding(HudPixels(4)), BackColor = HudBackground
+                    };
+                    var image = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom,
+                        AccessibleName = game.Name + " cover", Cursor = Cursors.Hand };
+                    void OpenGame()
+                    {
+                        if (item.InLibrary) OpenFullscreenLibrary(selectedGame: game.Path, launchSelectedGame: true);
+                        else OpenCosmicTarget(game.Path);
+                    }
+                    image.Paint += (_, args) =>
+                    {
+                        if (image.Image == null)
+                            TextRenderer.DrawText(args.Graphics, game.Name, CosmicTypography.Command, image.ClientRectangle,
+                                HudMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                    };
+                    image.Click += (_, _) => OpenGame();
+                    var button = CosmicControl(game.Name, OpenGame);
+                    button.Dock = DockStyle.Bottom;
+                    button.AutoEllipsis = true;
+                    button.Enter += (_, _) => viewport.BeginInvoke(LoadNearEnd);
+                    tile.Controls.Add(image);
+                    tile.Controls.Add(button);
+                    image.Disposed += (_, _) => image.Image?.Dispose();
+                    covers.Controls.Add(tile);
+                    if (item.InLibrary)
+                    {
+                        void ManageCover(object? sender, MouseEventArgs args)
+                        {
+                            if (args.Button != MouseButtons.Right) return;
+                            using var editor = new CosmicArtworkDialog(game.Path, game.Name);
+                            if (ScreenNavigation.Show(this, editor) == DialogResult.OK && editor.GameTitle.Length > 0)
+                                new GameLibrary().UpdateTitle(game.Path, editor.GameTitle);
+                            refreshHomeGames?.Invoke();
+                        }
+                        image.MouseUp += ManageCover;
+                        button.MouseUp += ManageCover;
+                    }
+                    coverTiles[game.Path] = image;
+                    _ = LoadRecentCoverAsync(game, image, checkedCovers, artworkLookup, token, fetch: !recompiled);
+                }
+            }
+            finally { covers.ResumeLayout(); }
+            QueueHudLayout();
+        }
+
+        async void RefreshShelf()
+        {
+            if (!section.Visible || hudPage != page) return;
+            artwork?.Cancel();
+            artwork?.Dispose();
+            artwork = new CancellationTokenSource();
+            var token = artwork.Token;
+            var library = new GameLibrary();
+            var games = library.Games().ToArray();
+            var known = games.ToDictionary(game => game.ImportIdentity, StringComparer.OrdinalIgnoreCase);
+            var artworkSources = new Dictionary<string, ImportedGame>(StringComparer.OrdinalIgnoreCase);
+            var played = games.Where(game => library.Get(game.Path).LastPlayed.HasValue).ToDictionary(
+                game => game.ImportIdentity, game => (Game: game, Played: library.Get(game.Path).LastPlayed!.Value, InLibrary: true),
+                StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (recompiled)
+                {
+                    var candidates = await Task.Run(() => RecompiledGameDiscovery.ScanDefault(token).ToArray(), token);
+                    if (token.IsCancellationRequested || section.IsDisposed) return;
+                    foreach (var item in candidates) artworkSources.TryAdd(item.Game.Path, item);
+                    var recognized = artworkSources.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var imported = library.Import(candidates.Select(item => item.Game));
+                    foreach (var game in imported)
+                        library.Save(game.Path, library.Get(game.Path) with { Platform = "Recompiled" });
+                    played.Clear();
+                    foreach (var game in library.Games())
+                    {
+                        var state = library.Get(game.Path);
+                        if (File.Exists(game.Path) && (recognized.Contains(game.Path) ||
+                            state.Platform.Equals("Recompiled", StringComparison.OrdinalIgnoreCase)))
+                            played[game.ImportIdentity] = (game, state.LastPlayed ?? DateTimeOffset.MinValue, true);
+                    }
+                }
+                else
+                {
+                    var steam = await Task.Run(() => LibraryImport.ScanSteam(token).Where(item => item.LastPlayed.HasValue).ToArray(), token);
+                    if (token.IsCancellationRequested || section.IsDisposed) return;
+                    foreach (var item in steam)
+                    {
+                        string key = item.Game.ImportIdentity;
+                        var stamp = item.LastPlayed!.Value;
+                        if (played.TryGetValue(key, out var existing) && existing.Played >= stamp) continue;
+                        bool inLibrary = known.TryGetValue(key, out var game);
+                        played[key] = (game ?? item.Game, stamp, inLibrary);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Logger.WriteLine("Game shelf discovery unavailable: " + ex.Message);
+            }
+            if (token.IsCancellationRequested || section.IsDisposed) return;
+            if (!section.IsHandleCreated) return;
+            try
+            {
+                await section.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested || section.IsDisposed) return;
+                    recent = played.Values.OrderByDescending(item => item.Played)
+                        .ThenBy(item => item.Game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                    foreach (Control tile in covers.Controls.Cast<Control>().ToArray()) tile.Dispose();
+                    coverTiles.Clear();
+                    covers.RowStyles.Clear();
+                    covers.Visible = recent.Length > 0;
+                    if (recompiled) empty.Text = "No installed recompilations found. Import an existing folder above.";
+                    empty.Visible = recent.Length == 0;
+                    LoadMore();
+                }, token);
+                if (recompiled && !token.IsCancellationRequested)
+                {
+                    var artworkUpdates = new Progress<string>(path =>
+                    {
+                        if (token.IsCancellationRequested || !coverTiles.TryGetValue(path, out var target) || target.IsDisposed) return;
+                        var item = recent.FirstOrDefault(row => row.Game.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+                        if (item.Game != null) _ = LoadRecentCoverAsync(item.Game, target, checkedCovers, artworkLookup, token, fetch: false);
+                    });
+                    await RecompArtwork.PopulateAsync(recent.Select(item => item.Game).ToArray(), artworkSources, artworkUpdates, token);
+                }
+
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (InvalidOperationException) when (section.IsDisposed || !section.IsHandleCreated) { }
+        }
+        refreshHomeGames += RefreshShelf;
+        section.VisibleChanged += (_, _) =>
+        {
+            if (section.Visible) RefreshShelf();
+            else
+            {
+                artwork?.Cancel();
+                artwork?.Dispose();
+                artwork = null;
+            }
+        };
+        void LoadNearEnd()
+        {
+            if (!viewport.IsDisposed && hudPage == page &&
+                viewport.AutoScrollMinSize.Height + viewport.AutoScrollPosition.Y - viewport.ClientSize.Height < HudPixels(240))
+                LoadMore();
+        }
+        var previousShelfFocus = moveRecentGameFocus;
+        moveRecentGameFocus = (focused, direction) =>
+        {
+            if (hudPage != page || focused is not Button || focused.Parent is not { } tile || tile.Parent != covers)
+                return previousShelfFocus?.Invoke(focused, direction) == true;
+
+            int index = covers.Controls.GetChildIndex(tile);
+            int next = index + columns * direction;
+            if (direction > 0 && next >= covers.Controls.Count && covers.Controls.Count < recent.Length)
+                LoadMore();
+
+            // Let directional navigation leave the shelf when there is no next row.
+            if (next < 0 || (direction > 0 && index / columns == (covers.Controls.Count - 1) / columns))
+                return false;
+            var destination = covers.Controls[Math.Min(next, covers.Controls.Count - 1)];
+            destination.Controls.OfType<Button>().Single().Focus();
+            viewport.ScrollControlIntoView(destination);
+            return true;
+        };
+        viewport.Scroll += (_, _) => LoadNearEnd();
+        viewport.MouseWheel += (_, _) => viewport.BeginInvoke(LoadNearEnd);
+        section.Disposed += (_, _) => { artwork?.Cancel(); artwork?.Dispose(); };
+        AddHudSection(section, page, HudGlyph.Controller, recompiled ? "Installed recompilations" : "Recently played", fullWidth: true);
+    }
+
+    private static async Task LoadRecentCoverAsync(LibraryGame game, PictureBox target, HashSet<string> checkedCovers,
+        SemaphoreSlim artworkLookup, CancellationToken token, bool fetch = true)
+    {
+        try
+        {
+            var image = await CosmicArtwork.ReadThumbnailAsync(game.Path, CosmicArtwork.Kind.Cover, 240, token);
+            if (image == null && game.SteamIdentity is int id)
+                image = await Task.Run(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    var steam = LibraryImport.FindSteamRoot();
+                    if (steam == null) return null;
+                    var cache = Path.Combine(steam, "appcache", "librarycache");
+                    var local = Path.Combine(cache, id.ToString(), "library_600x900.jpg");
+                    if (!File.Exists(local)) local = Path.Combine(cache, id + "_library_600x900.jpg");
+                    if (!File.Exists(local)) return null;
+                    using var source = Image.FromFile(local);
+                    return new Bitmap(source, 160, Math.Max(1, source.Height * 160 / source.Width));
+                }, token);
+            if (fetch && image == null && AppConfig.IsNotFalse("cosmic_metadata_auto"))
+            {
+                await artworkLookup.WaitAsync(token);
+                try
+                {
+                    if (!checkedCovers.Contains(game.Path))
+                    {
+                        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                        try
+                        {
+                            await CosmicLibraryForm.FillArtworkAsync(game, timeout.Token, CosmicArtwork.Kind.Cover);
+                            checkedCovers.Add(game.Path);
+                        }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested) { checkedCovers.Add(game.Path); }
+                    }
+                    image = await CosmicArtwork.ReadThumbnailAsync(game.Path, CosmicArtwork.Kind.Cover, 240, token);
+                }
+                finally { artworkLookup.Release(); }
+            }
+            if (image == null) return;
+            try
+            {
+                if (target.IsDisposed || token.IsCancellationRequested || !target.IsHandleCreated) return;
+                await target.InvokeAsync(() =>
+                {
+                    if (target.IsDisposed || token.IsCancellationRequested) return;
+                    var previous = target.Image;
+                    target.Image = image;
+                    previous?.Dispose();
+                    image = null;
+                }, token);
+            }
+            finally { image?.Dispose(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or HttpRequestException or JsonException)
+        {
+            Logger.WriteLine("Home cover unavailable: " + ex.Message);
+        }
+    }
+    private void OpenSaveSyncManagement()
+    {
+        using var page = new RForm { Text = "Sync Save", ClientSize = new Size(480, 420) };
+        using var lifetime = new CancellationTokenSource();
+        var games = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Games available for save sync", DisplayMember = nameof(LibraryGame.Name) };
+        var health = CreateHudLabel("Check the existing Syncthing connection on demand.", 9, HudMuted);
+        health.Dock = DockStyle.Bottom;
+        health.Height = HudPixels(45);
+        var configure = CosmicControl("Configure selected game", () =>
+        {
+            if (games.SelectedItem is not LibraryGame game) return;
+            using var details = new SaveSyncPage(game.Path, game.Name);
+            ScreenNavigation.Show(page, details);
+        });
+        configure.Dock = DockStyle.Bottom;
+        bool checking = false;
+        var check = CosmicControl("Check Syncthing devices", async () =>
+        {
+            if (checking) return;
+            checking = true;
+            var token = lifetime.Token;
+            try
+            {
+                var (online, configured) = await ExoticSaveSync.DeviceStatusAsync(token);
+                if (!page.IsDisposed) health.Text = $"{online} connected of {configured} reported device(s).";
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or HttpRequestException or System.Text.Json.JsonException or System.Xml.XmlException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                if (!page.IsDisposed) health.Text = "Syncthing status unavailable. Check the existing local service.";
+            }
+            finally { checking = false; }
+        });
+        check.Dock = DockStyle.Bottom;
+        games.Items.AddRange(new GameLibrary().Games().OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).Cast<object>().ToArray());
+        if (games.Items.Count > 0) games.SelectedIndex = 0;
+        else configure.Enabled = false;
+        page.Controls.Add(games);
+        page.Controls.Add(health);
+        page.Controls.Add(configure);
+        page.Controls.Add(check);
+        try { ScreenNavigation.Show(this, page); }
+        finally { lifetime.Cancel(); }
+    }
+    private async Task OpenSharedImporterAsync(bool recompiledOnly, bool romOnly = false)
+    {
+        using var dialog = new LibraryImportForm(recompiledOnly, romOnly);
+        var result = await ScreenNavigation.ShowAsync(this, dialog);
+        if (IsDisposed || Disposing) return;
+        if (dialog.CommittedRoms.Count > 0)
+        {
+            LibraryMediaQueue.EnqueueHudGames(dialog.CommittedRoms.Select(game => game.Path));
+            refreshHomeGames?.Invoke();
+        }
+        if (result != DialogResult.OK) return;
+        var requested = dialog.Selected;
+        var library = new GameLibrary();
+        var existing = library.Games().ToArray();
+        var unique = await Task.Run(() => RomDuplicates.SkipCopies(requested, existing, CancellationToken.None));
+        if (IsDisposed || Disposing) return;
+        var selected = unique.GroupBy(item => item.Game.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var imported = library.Import(selected.Values.Select(row => row.Game));
+        foreach (var game in imported)
+        {
+            var item = selected[game.Path];
+            library.Save(game.Path, library.Get(game.Path) with
+                { Platform = item.Platform, Metadata = item.Metadata, LastPlayed = item.LastPlayed });
+            try
+            {
+                if (item.Artwork != null)
+                    foreach (var (kind, file) in item.Artwork)
+                        await CosmicArtwork.SaveAsync(game.Path, kind, file, CancellationToken.None, replace: false);
+                if (item.TrailerFile is { } trailerFile)
+                {
+                    string target = await Task.Run(() => TrailerDownload.ImportLocalAsync(game.Path, trailerFile, CancellationToken.None));
+                    var state = library.Get(game.Path);
+                    library.Save(game.Path, state with { Metadata = (state.Metadata ?? new()) with { LocalVideo = target } });
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or HttpRequestException)
+            {
+                Logger.WriteLine("Imported media unavailable: " + ex.GetType().Name);
+            }
+            if (item.Platform.Equals("Recompiled", StringComparison.OrdinalIgnoreCase))
+                await RecompArtwork.PopulateLocalAsync(game, item.Artwork, CancellationToken.None);
+            LibraryMediaQueue.EnqueueHudGame(game.Path);
+        }
+        refreshHomeGames?.Invoke();
+        if (!IsDisposed && !Disposing) ShowMessage($"Imported {imported.Count} game(s). Existing game entries were kept.", dialog.Text);
+    }
     private void InitializePerformanceGroups()
     {
         cosmicBattery = CreateHudLabel("", 11, HudText);
+        cosmicBattery.Font.Dispose();
+        cosmicBattery.Font = CosmicTypography.Instrument;
         cosmicBattery.Height = HudPixels(27);
         cosmicBatteryRuntime = CreateHudLabel("", 9, HudMuted);
-        cosmicBatteryRuntime.Height = HudPixels(24);
+        cosmicBatteryRuntime.Height = HudPixels(117);
+        var runtimeTarget = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Target battery playtime" };
+        string[] targets = ["Target playtime off", "Target 1 hour", "Target 2 hours", "Target 3 hours", "Target 4 hours", "Target 5 hours", "Target 6 hours"];
+        runtimeTarget.Items.AddRange(targets);
+        runtimeTarget.SelectedIndex = Math.Clamp(AppConfig.Get("cosmic_battery_target_hours", 0), 0, targets.Length - 1);
+        runtimeTarget.SelectionChangeCommitted += (_, _) =>
+        {
+            AppConfig.Set("cosmic_battery_target_hours", runtimeTarget.SelectedIndex);
+            RefreshCosmicBattery();
+        };
         panelBattery.Padding = Padding.Empty;
-        var batteryDetails = CosmicStack(cosmicBatteryRuntime, panelBattery);
+        var batteryDetails = CosmicStack(cosmicBatteryRuntime, runtimeTarget, panelBattery);
         var batteryToggle = CosmicExpansion("Battery details", batteryDetails);
+        bool batteryHealthLoaded = false;
+        batteryToggle.Click += async (_, _) =>
+        {
+            if (!batteryDetails.Visible || batteryHealthLoaded) return;
+            batteryHealthLoaded = true;
+            await Task.Run(HardwareControl.RefreshBatteryHealth);
+            if (!IsDisposed) RefreshCosmicBattery();
+        };
         AddHudSection(CosmicStack(cosmicBattery, batteryToggle, batteryDetails), HudPage.Quick,
             HudGlyph.Battery, "Battery", HudFilter.Battery);
         RefreshCosmicBattery();
@@ -185,6 +636,7 @@ public partial class SettingsForm
         var status = SystemInformation.PowerStatus;
         if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
         {
+            cosmicBatteryEstimate.Reset();
             cosmicBattery.Text = "No battery detected";
             cosmicBatteryRuntime!.Text = "";
             return;
@@ -197,10 +649,44 @@ public partial class SettingsForm
             _ => "Power source unknown"
         };
         cosmicBattery.Text = $"{level} · {source}";
-        int seconds = status.BatteryLifeRemaining;
-        cosmicBatteryRuntime!.Text = seconds >= 0
-            ? $"Estimated runtime: {seconds / 3600} h {seconds / 60 % 60:D2} min"
-            : "Estimated runtime unavailable";
+        var rate = HardwareControl.batteryRate;
+        var remaining = Battery.BatteryIntelligence.EnergyWh(HardwareControl.chargeCapacity);
+        var full = Battery.BatteryIntelligence.EnergyWh(HardwareControl.fullCapacity);
+        bool onBattery = status.PowerLineStatus == PowerLineStatus.Offline;
+        double? watts = onBattery && rate is < 0 and >= -250 ? (double)-rate.Value : null;
+        double? smoothed = cosmicBatteryEstimate.Observe(watts, Environment.TickCount64);
+        double? minutes = Battery.BatteryIntelligence.RuntimeMinutes(remaining, smoothed);
+        double? budget = Battery.BatteryIntelligence.PowerBudget(remaining, AppConfig.Get("cosmic_battery_target_hours", 0));
+        var lines = new List<string>(8);
+        var design = Battery.BatteryIntelligence.EnergyWh(HardwareControl.designCapacity);
+        var health = Battery.BatteryIntelligence.HealthPercent(full, design);
+        int configuredTdp = AppConfig.IsAlly() ? AppConfig.GetMode("limit_total") : -1;
+        if (watts.HasValue) lines.Add($"System draw {watts:F1} W");
+        else if (status.PowerLineStatus == PowerLineStatus.Online && rate is > 0 and <= 250)
+        {
+            lines.Add($"Battery charging {rate:F1} W");
+            int limit = Battery.BatteryControl.chargeFull ? 100 : AppConfig.Get("charge_limit", 100);
+            if (Battery.BatteryIntelligence.ChargingMinutes(remaining, full, (double)rate.Value, limit) is double minutesToLimit)
+                lines.Add($"About {Math.Ceiling(minutesToLimit):F0} min to {limit}% at current rate");
+        }
+        if (remaining.HasValue && full.HasValue) lines.Add($"Battery energy {remaining:F1} / {full:F1} Wh");
+        if (minutes.HasValue)
+        {
+            int rounded = (int)Math.Round(minutes.Value);
+            lines.Add($"Estimated {rounded / 60} h {rounded % 60:D2} min at recent draw");
+        }
+        else if (onBattery && status.BatteryLifeRemaining >= 0)
+            lines.Add($"Windows estimate {status.BatteryLifeRemaining / 60} min");
+        if (design.HasValue && health.HasValue)
+            lines.Add($"Design {design:F1} Wh · health {health:F0}%");
+        if (configuredTdp > 0) lines.Add($"Configured profile TDP {configuredTdp} W");
+        if (budget.HasValue && onBattery)
+        {
+            lines.Add($"Target budget {budget:F1} W system draw");
+            if (smoothed.HasValue)
+                lines.Add(smoothed <= budget ? "On pace at recent draw" : "Recent draw exceeds target budget");
+        }
+        cosmicBatteryRuntime!.Text = lines.Count > 0 ? string.Join(Environment.NewLine, lines) : "Battery measurements unavailable";
     }
 
     private Panel CreateCosmicTdpControls()
@@ -300,6 +786,11 @@ public partial class SettingsForm
                     });
                 });
                 if (IsDisposed) return;
+                if (games)
+                {
+                    new GameLibrary().MarkPlayed(shortcut.Path, TimeSpan.Zero);
+                    refreshHomeGames?.Invoke();
+                }
                 if (games && shortcut.Profile is int mode && Modes.GetDictonary().ContainsKey(mode))
                     Program.modeControl.SetPerformanceMode(mode);
                 HideAll();
@@ -483,7 +974,7 @@ public partial class SettingsForm
                 Filter = "Windows executables (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true,
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
             };
-            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            if (GHelper.UI.ScreenNavigation.Pick(this, picker) != DialogResult.OK) return;
             string path = picker.FileName;
             add.Enabled = false;
             try
@@ -525,7 +1016,7 @@ public partial class SettingsForm
                 artworkOperation?.Cancel();
                 var game = entries[index];
                 using var dialog = new CosmicArtworkDialog(game.Path, game.ToString());
-                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.GameTitle.Length > 0 && dialog.GameTitle != game.ToString())
+                if (GHelper.UI.ScreenNavigation.Show(this, dialog) == DialogResult.OK && dialog.GameTitle.Length > 0 && dialog.GameTitle != game.ToString())
                 {
                     entries[index] = game with { Title = dialog.GameTitle };
                     attemptedArtwork.Remove(game.Path);
@@ -577,11 +1068,26 @@ public partial class SettingsForm
         return button;
     }
 
-    private void AddCosmicAction(HudPage page, HudGlyph icon, string label, Action action, HudFilter filter = HudFilter.All)
+    private RButton ActivityToggle(string title, string key, bool defaultOn = false)
+    {
+        bool Enabled() => defaultOn ? AppConfig.IsNotFalse(key) : AppConfig.Is(key);
+        string Caption() => title + (Enabled() ? " · On" : " · Off");
+        var button = CreateHudLink(Caption(), title);
+        button.Height = HudPixels(32);
+        button.Click += (_, _) =>
+        {
+            AppConfig.Set(key, Enabled() ? 0 : 1);
+            button.Text = Caption();
+            button.Activated = Enabled();
+        };
+        button.Activated = Enabled();
+        return button;
+    }
+    private void AddCosmicAction(HudPage page, HudGlyph icon, string label, Action action, HudFilter filter = HudFilter.All, bool fullWidth = false)
     {
         var button = new RButton { Text = label, AccessibleName = label, UseVisualStyleBackColor = false };
         button.Click += (_, _) => action();
-        AddHudAction(button, filter, icon, page: page);
+        AddHudAction(button, filter, icon, page: page, fullWidth: fullWidth);
     }
 
     private void OpenCosmicTarget(string target)
@@ -601,14 +1107,27 @@ public partial class SettingsForm
         var menu = new ContextMenuStrip(components);
         menu.Items.Add("Hide HUD", null, (_, _) => HideAll());
         menu.Items.Add("Lock Windows", null, (_, _) => NativeMethods.LockScreen());
-        menu.Items.Add("Sleep", null, (_, _) =>
-        {
-            if (ShowMessage("Put Windows to sleep?", "Power", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                Application.SetSuspendState(PowerState.Suspend, false, false);
-        });
+        menu.Items.Add("Finish downloads with screen off", null, async (_, _) => await FinishDownloadsWithScreenOffAsync());
+        menu.Items.Add("Quick Resume…", null, (_, _) => OpenManagedSleepSettings());
+        menu.Items.Add("Sleep", null, async (_, _) => await SuspendWindowsAsync(PowerState.Suspend));
+        menu.Items.Add("Hibernate", null, async (_, _) => await SuspendWindowsAsync(PowerState.Hibernate));
         menu.Items.Add("Restart", null, (_, _) => RequestWindowsShutdown(true));
         menu.Items.Add("Shut down", null, (_, _) => RequestWindowsShutdown(false));
         return menu;
+    }
+
+    private async Task SuspendWindowsAsync(PowerState state)
+    {
+        string action = state == PowerState.Hibernate ? "hibernate" : "sleep";
+        if (ShowMessage($"Put Windows into {action}?", "Power", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        await QuickResumeSession.PrepareSleepAsync();
+        bool accepted = false;
+        try { accepted = Application.SetSuspendState(state, false, false); }
+        finally
+        {
+            if (!accepted) QuickResumeSession.ResumeAfterSleep();
+        }
+        if (!accepted) ShowMessage($"Windows did not accept the {action} request.", "Power");
     }
 
     private void RequestWindowsShutdown(bool restart)

@@ -30,16 +30,16 @@ namespace GHelper
         private void InitializeComponent()
         {
             panelPowerHeader = new Panel();
-            labelPower = new Label();
+            labelPower = new GHelper.UI.CosmicLabel();
             panelPower = new Panel();
             checkLidOff = new CheckBox();
             checkAutoOff = new CheckBox();
             panelIntervalHeader = new Panel();
             sliderInterval = new Slider();
-            labelInterval = new Label();
+            labelInterval = new GHelper.UI.CosmicLabel();
             panelSpacer = new Panel();
             panelAnimationsHeader = new Panel();
-            labelAnimations = new Label();
+            labelAnimations = new GHelper.UI.CosmicLabel();
             panelAnimations = new Panel();
             panelDim = new Panel();
             comboDim = new RComboBox();

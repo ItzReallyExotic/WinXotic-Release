@@ -650,7 +650,7 @@ namespace GHelper
                 paintColor = c;
                 buttonPaintColor.SwatchColor = c;
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         private void ButtonFillAll_Click(object? sender, EventArgs e)
@@ -914,7 +914,7 @@ namespace GHelper
                 button.SwatchColor = c;
                 ApplySettings();
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         private void CheckBoxSyncAura_CheckedChanged(object? sender, EventArgs e)

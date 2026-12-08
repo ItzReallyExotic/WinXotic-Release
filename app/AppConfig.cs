@@ -17,6 +17,12 @@ public static class AppConfig
     private static readonly object saveLock = new();
     private static bool savePending;
 
+    private static readonly JsonSerializerOptions ConfigWriteOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private static readonly JsonSerializerOptions LenientOptions = new()
     {
         AllowTrailingCommas = true,
@@ -40,7 +46,7 @@ public static class AppConfig
 
         Directory.CreateDirectory(Path.GetDirectoryName(configFile));
 
-        if (!TryLoadConfig(configFile) && !TryRecoverConfig(configFile) && !TryLoadConfig(configFile + ".bak") && !TryLoadConfig(fallbackConfigFile)) Init();
+        if (!TryLoadConfig(configFile) && !TryLoadConfig(configFile + ".bak") && !TryRecoverConfig(configFile) && !TryLoadConfig(fallbackConfigFile)) Init();
 
         timer.Elapsed += Timer_Elapsed;
     }
@@ -99,11 +105,11 @@ public static class AppConfig
                 {
                     if (!savePending) return;
                     timer.Stop();
-                    json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
+                    json = JsonSerializer.Serialize(config, ConfigWriteOptions);
                     savePending = false;
                 }
                 WriteAtomic(configFile, json);
-                SyncFallbackConfig();
+                SyncFallbackConfig(json);
             }
             catch (Exception ex)
             {
@@ -113,25 +119,33 @@ public static class AppConfig
         }
     }
 
-    private static void WriteAtomic(string path, string content)
+    private static void WriteAtomic(string path, string content) => WriteAtomic(path, stream =>
+    {
+        using var writer = new StreamWriter(stream, leaveOpen: true);
+        writer.Write(content);
+    });
+
+    private static void WriteAtomic(string path, Action<FileStream> write)
     {
         string tmp = path + ".tmp";
-        File.WriteAllText(tmp, content);
-        using (var fs = new FileStream(tmp, FileMode.Open, FileAccess.Write))
-            fs.Flush(flushToDisk: true);
+        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            write(stream);
+            stream.Flush(flushToDisk: true);
+        }
         if (File.Exists(path))
             File.Replace(tmp, path, path + ".bak");
         else
             File.Move(tmp, path);
     }
 
-    private static void SyncFallbackConfig()
+    private static void SyncFallbackConfig(string json)
     {
         if (fallbackConfigFile is null || fallbackConfigFile == configFile) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(fallbackConfigFile));
-            File.Copy(configFile, fallbackConfigFile, overwrite: true);
+            WriteAtomic(fallbackConfigFile, json);
         }
         catch (Exception)
         {
@@ -205,7 +219,7 @@ public static class AppConfig
         config = new Dictionary<string, object>();
         config["performance_mode"] = 0;
         string jsonString = JsonSerializer.Serialize(config);
-        File.WriteAllText(configFile, jsonString);
+        WriteAtomic(configFile, jsonString);
     }
 
     public static bool Exists(string name)
@@ -246,6 +260,33 @@ public static class AppConfig
         savePending = true;
         timer.Stop();
         timer.Start();
+    }
+
+    // Publish these related settings only after the primary configuration has been replaced.
+    // The caller serializes changes to the keys it owns.
+    internal static void CommitStrings(IReadOnlyDictionary<string, string> changes)
+    {
+        lock (saveLock)
+        {
+            Dictionary<string, object> snapshot;
+            lock (configLock) snapshot = new(config);
+            foreach (var pair in changes) snapshot[pair.Key] = pair.Value;
+            WriteAtomic(configFile, stream => JsonSerializer.Serialize(stream, snapshot, ConfigWriteOptions));
+            lock (configLock)
+            {
+                foreach (var pair in changes) config[pair.Key] = pair.Value;
+                Write();
+            }
+        }
+    }
+
+    internal static void SetIntegers(IReadOnlyDictionary<string, int> values)
+    {
+        lock (configLock)
+        {
+            foreach (var pair in values) config[pair.Key] = pair.Value;
+            Write();
+        }
     }
 
     public static void Set(string name, int value)

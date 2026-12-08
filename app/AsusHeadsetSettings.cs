@@ -308,7 +308,7 @@ namespace GHelper
                 headset.SetLighting(headset.LightingMode, sliderBrightness.Value, c);
                 buttonLightingColor.SwatchColor = c;
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         private void CheckBoxEqualizer_CheckedChanged(object? sender, EventArgs e)

@@ -22,10 +22,15 @@
     <OutputPath>bin\x64\$(Configuration)\</OutputPath>
     <IntermediateOutputPath>obj\x64\$(Configuration)\</IntermediateOutputPath>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
-    <AssemblyVersion>0.291</AssemblyVersion>
+    <Version>3.1.1-dev.20</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(WinXoticPublisherSubject)' != '' And '$(WinXoticPublisherIssuer)' != ''">
+    <AssemblyMetadata Include="WinXoticPublisherSubject" Value="$(WinXoticPublisherSubject)" />
+    <AssemblyMetadata Include="WinXoticPublisherIssuer" Value="$(WinXoticPublisherIssuer)" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Remove="logs\**" />
     <EmbeddedResource Remove="logs\**" />
@@ -81,4 +86,8 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../upstream-components.json" LogicalName="WinXotic.UpstreamComponents.json" />
+    <EmbeddedResource Include="../community-themes/*.json" LogicalName="WinXotic.Community.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

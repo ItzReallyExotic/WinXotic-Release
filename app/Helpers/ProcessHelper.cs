@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
@@ -84,7 +84,7 @@ namespace GHelper.Helpers
 
                             if (stillAlive)
                             {
-                                MessageBox.Show(Properties.Strings.AppAlreadyRunningText, Properties.Strings.AppAlreadyRunning, MessageBoxButtons.OK);
+                                GHelper.UI.ScreenNavigation.Message(Program.settingsForm, Properties.Strings.AppAlreadyRunningText, Properties.Strings.AppAlreadyRunning, MessageBoxButtons.OK);
                                 Environment.Exit(0);
                             }
                         }

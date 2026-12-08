@@ -42,6 +42,15 @@ namespace GHelper.UI
         [DllImport("DwmApi")] //System.Runtime.InteropServices
         private static extern int DwmSetWindowAttribute(nint hwnd, int attr, int[] attrValue, int attrSize);
 
+        internal static readonly Color FirstFrameColor = Color.FromArgb(17, 19, 28);
+
+        public RForm()
+        {
+            BackColor = FirstFrameColor;
+            ForeColor = Color.FromArgb(239, 246, 249);
+            DoubleBuffered = true;
+        }
+
         public bool darkTheme = false;
         private bool themeInitialized = false;
         protected override CreateParams CreateParams
@@ -63,7 +72,7 @@ namespace GHelper.UI
                 buttonMain = Color.FromArgb(32, 34, 48);
                 buttonSecond = Color.FromArgb(27, 29, 42);
 
-                formBack = Color.FromArgb(17, 19, 28);
+                formBack = FirstFrameColor;
                 foreMain = Color.FromArgb(239, 246, 249);
                 borderMain = Color.FromArgb(52, 55, 72);
                 borderSecond = Color.FromArgb(43, 46, 62);
@@ -86,10 +95,19 @@ namespace GHelper.UI
             }
         }
 
-        protected override void OnShown(EventArgs e)
+        protected override void OnLoad(EventArgs e)
         {
             InitTheme();
-            base.OnShown(e);
+            base.OnLoad(e);
+        }
+
+        internal bool LeaveScreen()
+        {
+            var closing = new FormClosingEventArgs(CloseReason.UserClosing, false);
+            OnFormClosing(closing);
+            if (closing.Cancel) return false;
+            OnFormClosed(new FormClosedEventArgs(CloseReason.UserClosing));
+            return true;
         }
 
         public bool InitTheme(bool setDPI = false)

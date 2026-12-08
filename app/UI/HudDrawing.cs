@@ -5,7 +5,7 @@ namespace GHelper.UI
     internal enum HudGlyph
     {
         None, Crown, Home, Power, Controller, Tools, Settings, Display, Frames, Chip, Scale, Sun, Battery, Keyboard,
-        Capture, Social, Media, Shortcuts, Browser, Shutdown
+        Capture, Social, Media, Shortcuts, Browser, Shutdown, Streaming, Layers
     }
 
     internal sealed record HudButtonAppearance(HudGlyph Icon, Color Surface, Color Selected, Color Border,
@@ -78,6 +78,13 @@ namespace GHelper.UI
                     }
                     if (icon == HudGlyph.Settings) graphics.DrawEllipse(pen, 10, 10, 4, 4);
                     break;
+                case HudGlyph.Streaming:
+                    graphics.DrawRectangle(pen, 2, 4, 20, 13);
+                    graphics.DrawLine(pen, 12, 17, 12, 21);
+                    graphics.DrawLine(pen, 7, 21, 17, 21);
+                    graphics.DrawArc(pen, 6, 7, 12, 9, 213, 114);
+                    graphics.DrawArc(pen, 9, 10, 6, 5, 215, 110);
+                    break;
                 case HudGlyph.Display:
                     graphics.DrawRectangle(pen, 2, 4, 20, 13);
                     graphics.DrawLine(pen, 12, 17, 12, 21);
@@ -136,6 +143,11 @@ namespace GHelper.UI
                     graphics.DrawRectangle(pen, 3, 4, 18, 16);
                     graphics.DrawLine(pen, 3, 9, 21, 9);
                     Line(new(9, 16), new(15, 12), new(15, 16));
+                    break;
+                case HudGlyph.Layers:
+                    Line(new(3, 8), new(12, 3), new(21, 8), new(12, 13), new(3, 8));
+                    Line(new(3, 12), new(12, 17), new(21, 12));
+                    Line(new(3, 16), new(12, 21), new(21, 16));
                     break;
                 case HudGlyph.Browser:
                     graphics.DrawEllipse(pen, 2, 2, 20, 20);

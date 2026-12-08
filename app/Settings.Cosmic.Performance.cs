@@ -199,7 +199,7 @@ public partial class SettingsForm
         timer.Tick += (_, _) => UpdateCountdown();
         UpdateCountdown();
         timer.Start();
-        return confirmation.ShowDialog(this) == DialogResult.OK && explicitlyKept;
+        return GHelper.UI.ScreenNavigation.Show(this, confirmation) == DialogResult.OK && explicitlyKept;
     }
 
     private void InitializeCosmicLcdBrightness()

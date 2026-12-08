@@ -200,7 +200,7 @@ namespace GHelper
                 Process.Start(new ProcessStartInfo(driver.downloadUrl) { UseShellExecute = true });
             };
 
-            var symbolLabel = new Label
+            var symbolLabel = new GHelper.UI.CosmicLabel
             {
                 Text = "",
                 AutoSize = true,
@@ -209,9 +209,9 @@ namespace GHelper
             };
 
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, TextRenderer.MeasureText("Ag", Font).Height + 16));
-            table.Controls.Add(new Label { Text = driver.categoryName, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 0, table.RowCount);
-            table.Controls.Add(new Label { Text = driver.title, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 1, table.RowCount);
-            table.Controls.Add(new Label { Text = driver.date, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 2, table.RowCount);
+            table.Controls.Add(new GHelper.UI.CosmicLabel { Text = driver.categoryName, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 0, table.RowCount);
+            table.Controls.Add(new GHelper.UI.CosmicLabel { Text = driver.title, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 1, table.RowCount);
+            table.Controls.Add(new GHelper.UI.CosmicLabel { Text = driver.date, AutoEllipsis = true, Anchor = AnchorStyles.Left, Dock = DockStyle.Fill, Padding = new Padding(5, 5, 5, 5) }, 2, table.RowCount);
             table.Controls.Add(symbolLabel, 3, table.RowCount);
             table.Controls.Add(versionLabel, 4, table.RowCount);
             table.RowCount++;

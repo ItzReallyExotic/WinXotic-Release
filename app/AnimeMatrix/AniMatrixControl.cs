@@ -1,4 +1,4 @@
-﻿using GHelper.Helpers;
+using GHelper.Helpers;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -497,7 +497,7 @@ namespace GHelper.AnimeMatrix
             {
                 OpenFileDialog of = new OpenFileDialog();
                 of.Filter = "Image Files (*.bmp;*.jpg;*.jpeg,*.png,*.gif)|*.BMP;*.JPG;*.JPEG;*.PNG;*.GIF";
-                if (of.ShowDialog() == DialogResult.OK)
+                if (GHelper.UI.ScreenNavigation.Pick(Program.settingsForm, of) == DialogResult.OK)
                 {
                     fileName = of.FileName;
                 }

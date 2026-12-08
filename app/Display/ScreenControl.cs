@@ -1,4 +1,4 @@
-﻿using GHelper.Helpers;
+using GHelper.Helpers;
 using Microsoft.Win32;
 using System.Diagnostics;
 
@@ -151,7 +151,7 @@ namespace GHelper.Display
             int fhd = Program.acpi.DeviceGet(AsusACPI.ScreenFHD);
             Logger.WriteLine($"FHD Toggle: {fhd}");
 
-            DialogResult dialogResult = MessageBox.Show("Changing display mode requires reboot", Properties.Strings.AlertUltimateTitle, MessageBoxButtons.YesNo);
+            DialogResult dialogResult = GHelper.UI.ScreenNavigation.Message(Program.settingsForm, "Changing display mode requires reboot", Properties.Strings.AlertUltimateTitle, MessageBoxButtons.YesNo);
             if (dialogResult == DialogResult.Yes)
             {
                 Program.acpi.DeviceSet(AsusACPI.ScreenFHD, (fhd == 1) ? 0 : 1, "FHD");

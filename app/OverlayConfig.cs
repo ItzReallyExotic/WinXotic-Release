@@ -15,7 +15,7 @@ namespace GHelper
             InitializeComponent();
             InitTheme(true);
 
-            Text = Properties.Strings.Overlay;
+            Text = "Performance Overlay";
             checkEnable.Text = Properties.Strings.Overlay;
             checkGameOnly.Text = Properties.Strings.OverlayOnlyInGames;
             buttonLight.Text = Properties.Strings.OverlayModeLight;
@@ -83,12 +83,8 @@ namespace GHelper
             buttonGpuColor.Click += (s, e) => PickColor("overlay_color_gpu", buttonGpuColor, HardwareOverlay.GpuColor);
             buttonReset.Click += ButtonReset_Click;
 
-            Shown += (s, e) => FormPosition();
-        }
-
-        public void FormPosition()
-        {
-            Program.settingsForm.PositionHudDialog(this);
+            MinimumSize = Size;
+            Shown += (_, _) => { if (TopLevel) Program.settingsForm.PositionHudDialog(this); };
         }
 
         private string AlphaText() => Math.Round(trackAlpha.Value * 100.0 / 255) + "%";
@@ -163,14 +159,14 @@ namespace GHelper
 
         private void PickColor(string key, RColorButton button, Color initial)
         {
-            RColorPicker colorDlg = new RColorPicker(initial);
+            using var colorDlg = new RColorPicker(initial);
             colorDlg.ColorChanged += c =>
             {
                 AppConfig.Set(key, $"{c.R:X2}{c.G:X2}{c.B:X2}");
                 button.SwatchColor = c;
                 Program.hardwareOverlay?.RefreshSettings();
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
     }
 }

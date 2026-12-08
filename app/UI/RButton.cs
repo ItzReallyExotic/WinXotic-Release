@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 
 namespace GHelper.UI
 {
@@ -61,6 +61,7 @@ namespace GHelper.UI
         }
 
         public bool Borderless { get; set; } = false;
+        internal bool? HudInsertionAfter { get; set; }
 
         protected override bool ShowFocusCues => false;
 
@@ -109,9 +110,29 @@ namespace GHelper.UI
             if (HudAppearance is { } hud)
             {
                 PaintHud(pevent.Graphics, hud);
+                if (HudInsertionAfter is bool after)
+                {
+                    using var pen = new Pen(Color.DeepSkyBlue, 3);
+                    int y = after ? ClientSize.Height - 3 : 3;
+                    pevent.Graphics.DrawLine(pen, 4, y, ClientSize.Width - 4, y);
+                }
                 return;
             }
 
+            if (Enabled && !SystemInformation.HighContrast && !Borderless && Image == null &&
+                ImageList == null && BackgroundImage == null && !Text.Contains('&') && !Text.Contains('\n') &&
+                !string.IsNullOrWhiteSpace(Text) && TextRenderer.MeasureText(Text, Font).Width <= Width)
+            {
+                var bounds = Rectangle.Inflate(ClientRectangle, -1, -1);
+                var accent = BorderColor == Color.Transparent ? RForm.CosmicAccent : BorderColor;
+                pevent.Graphics.Clear(Parent?.BackColor ?? BackColor);
+                var fill = Shift(BackColor, accent, Activated ? .15f : .10f * depth);
+                HudDrawing.Surface(pevent.Graphics, bounds, BorderRadius, fill,
+                    Focused || Activated ? accent : FlatAppearance.BorderColor);
+                bounds.Inflate(-Padding.Horizontal / 2 - 3, -Padding.Vertical / 2);
+                CosmicTypography.Draw(pevent.Graphics, Text, Font, bounds, ForeColor, accent, TextAlign, depth, sculpt: true);
+                return;
+            }
             base.OnPaint(pevent);
 
             float ratio = pevent.Graphics.DpiX / 192.0f;

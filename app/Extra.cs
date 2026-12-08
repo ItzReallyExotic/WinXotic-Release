@@ -425,7 +425,7 @@ namespace GHelper
             checkAutoToggleClamshellMode.Checked = AppConfig.Is("toggle_clamshell_mode");
             checkAutoToggleClamshellMode.CheckedChanged += checkAutoToggleClamshellMode_CheckedChanged;
 
-            checkTopmost.Checked = AppConfig.Is("topmost");
+            checkTopmost.Visible = false;
             checkTopmost.CheckedChanged += CheckTopmost_CheckedChanged; ;
 
             checkNoOverdrive.Checked = AppConfig.IsNoOverdrive();
@@ -627,7 +627,7 @@ namespace GHelper
 
         private void ButtonCores_Click(object? sender, EventArgs e)
         {
-            DialogResult dialogResult = MessageBox.Show(Properties.Strings.AlertAPUMemoryRestart, Properties.Strings.AlertAPUMemoryRestartTitle, MessageBoxButtons.YesNo);
+            DialogResult dialogResult = GHelper.UI.ScreenNavigation.Message(this, Properties.Strings.AlertAPUMemoryRestart, Properties.Strings.AlertAPUMemoryRestartTitle, MessageBoxButtons.YesNo);
 
             if (dialogResult == DialogResult.Yes)
             {
@@ -706,7 +706,7 @@ namespace GHelper
                 AppConfig.Set("vram_mem", vramOptions[mem]);
             }
 
-            DialogResult dialogResult = MessageBox.Show(Properties.Strings.AlertAPUMemoryRestart, Properties.Strings.AlertAPUMemoryRestartTitle, MessageBoxButtons.YesNo);
+            DialogResult dialogResult = GHelper.UI.ScreenNavigation.Message(this, Properties.Strings.AlertAPUMemoryRestart, Properties.Strings.AlertAPUMemoryRestartTitle, MessageBoxButtons.YesNo);
             if (dialogResult == DialogResult.Yes)
             {
                 Process.Start("shutdown", "/r /t 1");
@@ -909,7 +909,7 @@ namespace GHelper
         private void CheckTopmost_CheckedChanged(object? sender, EventArgs e)
         {
             AppConfig.Set("topmost", (checkTopmost.Checked ? 1 : 0));
-            Program.settingsForm.TopMost = checkTopmost.Checked;
+            // Keep this preference scoped to the in-game overlay.
         }
 
         private void CheckPower_CheckedChanged(object? sender, EventArgs e)

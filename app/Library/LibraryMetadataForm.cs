@@ -8,17 +8,18 @@ internal sealed class LibraryMetadataForm : LibraryDialog
     private static readonly string[] Labels =
         ["Metadata search title", "Description", "Genres", "Platforms", "Developers", "Publishers", "Release date", "Trailer URL", "Local trailer"];
     private readonly TextBox[] fields;
-    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(620, 0) };
+    private readonly Label status = new GHelper.UI.CosmicLabel() { AutoSize = true, MaximumSize = new Size(620, 0) };
     private readonly ComboBox priority = new RComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Metadata provider priority" };
     private readonly LibraryGame game;
     private readonly CancellationTokenSource lifetime = new();
     private bool busy;
     private string source;
     private string? approvedTrailer;
+    private LibraryMetadata extra;
 
     internal LibraryMetadataForm(LibraryGame game, LibraryMetadata metadata)
     {
-        this.game = game;
+        this.game = game; extra = metadata;
         source = metadata.Source;
         approvedTrailer = metadata.AuthorizedTrailer ? metadata.Trailer : null;
         Text = "Game metadata";
@@ -38,7 +39,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
         for (int index = 0; index < fields.Length; index++)
         {
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, index == 1 ? 91 : 29));
-            grid.Controls.Add(new Label { Text = Labels[index], Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, index);
+            grid.Controls.Add(new GHelper.UI.CosmicLabel { Text = Labels[index], Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, index);
             grid.Controls.Add(fields[index], 1, index);
         }
 
@@ -46,7 +47,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
         priority.SelectedIndex = AppConfig.Is("cosmic_igdb_first") ? 1 : 0;
         priority.SelectedIndexChanged += (_, _) => AppConfig.Set("cosmic_igdb_first", priority.SelectedIndex);
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        grid.Controls.Add(new Label { Text = "Provider priority", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, fields.Length);
+        grid.Controls.Add(new GHelper.UI.CosmicLabel { Text = "Provider priority", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, fields.Length);
         grid.Controls.Add(priority, 1, fields.Length);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 104, Padding = new Padding(7), WrapContents = true };
@@ -56,7 +57,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
         var save = new RButton { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true };
         actions.Controls.Add(save);
         actions.Controls.Add(status);
-        status.Text = LibraryMetadataProviders.IgdbAvailable ? "IGDB available." : "IGDB needs IGDB_CLIENT_ID and IGDB_ACCESS_TOKEN.";
+        status.Text = LibraryMetadataProviders.IgdbAvailable ? "IGDB available." : "IGDB needs a client ID and a client secret or access token.";
         Controls.Add(grid);
         Controls.Add(actions);
         AcceptButton = save;
@@ -71,7 +72,8 @@ internal sealed class LibraryMetadataForm : LibraryDialog
 
     internal LibraryMetadata Metadata => new(fields[1].Text.Trim(), fields[2].Text.Trim(), fields[3].Text.Trim(),
         fields[4].Text.Trim(), fields[5].Text.Trim(), fields[6].Text.Trim(), source, fields[7].Text.Trim(), fields[8].Text,
-        approvedTrailer == fields[7].Text.Trim());
+        approvedTrailer == fields[7].Text.Trim(), extra.LocalMicroVideo, extra.CoverUrl, extra.BackgroundUrl, extra.IgdbId,
+        extra.Trailer == fields[7].Text.Trim() ? extra.TrailerKind : "");
 
     private static RButton Button(string title, Func<Task> action)
     {
@@ -91,7 +93,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
             var data = await LibraryMetadataProviders.FindAsync(game, GameTitle, priority.SelectedIndex == 1, token);
             if (IsDisposed || token.IsCancellationRequested) return;
             if (data == null) { status.Text = "No exact match. Try a different title or edit the fields."; return; }
-            var merged = Metadata.FillFrom(data);
+            var merged = Metadata.FillFrom(data); extra = merged;
             fields[1].Text = merged.Description;
             fields[2].Text = merged.Genres;
             fields[3].Text = merged.Platforms;
@@ -192,7 +194,7 @@ internal sealed class LibraryMetadataForm : LibraryDialog
         dialog.Controls.Add(yt);
         dialog.Controls.Add(save);
         dialog.AcceptButton = save;
-        if (dialog.ShowDialog(this) == DialogResult.OK)
+        if (GHelper.UI.ScreenNavigation.Show(this, dialog) == DialogResult.OK)
         {
             AppConfig.Set("cosmic_ytdlp", yt.Text.Trim());
             AppConfig.Set("cosmic_ffmpeg", ff.Text.Trim());

@@ -31,17 +31,23 @@ internal sealed partial class CosmicLibraryForm
     private void SetConsoleView(ConsoleView view)
     {
         if (consoleView == view && collection.Length == 0 && !usingCategoryPlatform) return;
-        if (usingCategoryPlatform)
+        ApplyConsoleView(view, "", "");
+    }
+
+    private void ApplyConsoleView(ConsoleView view, string selectedPlatform, string selectedCollection)
+    {
+        building = true;
+        try
         {
-            usingCategoryPlatform = false;
-            platform.SelectedIndex = 0;
+            usingCategoryPlatform = selectedPlatform.Length > 0;
+            if (usingCategoryPlatform) platform.SelectedItem = selectedPlatform;
+            else platform.SelectedIndex = 0;
+            collection = selectedCollection;
+            consoleView = view;
+            foreach (var tab in consoleTabs)
+                tab.Activated = tab.AccessibleName == view.ToString();
         }
-        collection = "";
-        consoleView = view;
-        foreach (var tab in consoleTabs)
-        {
-            tab.Activated = tab.AccessibleName == view.ToString();
-        }
+        finally { building = false; }
         ResetPage();
         if (Current != null && fullscreenBrowsing) Select(selected, true);
     }
@@ -53,37 +59,51 @@ internal sealed partial class CosmicLibraryForm
     {
         foreach (var button in categories.Controls.OfType<Button>().ToArray())
         {
-            button.Image?.Dispose();
+            categories.Controls.Remove(button);
+            var image = button.Image;
+            button.Image = null;
             button.Dispose();
+            image?.Dispose();
         }
+        var platformLogos = new List<(RButton Button, string Label)>();
         var platforms = platform.Items.Cast<string>().Skip(1).ToArray();
         var collections = CollectionNames();
         for (int index = 0; index < platforms.Length + collections.Length; index++)
         {
             bool isPlatform = index < platforms.Length;
             string label = isPlatform ? platforms[index] : collections[index - platforms.Length];
-            var badge = Button(label, () =>
-            {
-                SetConsoleView(ConsoleView.Games);
-                if (isPlatform)
-                {
-                    usingCategoryPlatform = true;
-                    platform.SelectedItem = label;
-                }
-                else
-                {
-                    platform.SelectedIndex = 0;
-                    collection = label;
-                }
-                ResetPage();
-                if (Current != null) Select(selected, true);
-            }, index % LibraryButtonColors.Length);
+            var badge = Button(label, () => ApplyConsoleView(ConsoleView.Games,
+                isPlatform ? label : "", isPlatform ? "" : label), index % LibraryButtonColors.Length);
             badge.AccessibleName = $"{(isPlatform ? "Platform" : "Collection")}: {label}";
-            badge.Image = ReadConsoleLogo(label);
-            if (badge.Image != null) badge.Text = "";
+            if (isPlatform)
+            {
+                badge.Padding = new Padding(badge.Padding.Left, 0, badge.Padding.Right + 58, 0);
+                platformLogos.Add((badge, label));
+            }
             categories.Controls.Add(badge);
         }
         categoryRail.Visible = fullscreenBrowsing && categories.Controls.Count > 0;
+        _ = LoadCategoryLogosAsync(platformLogos, libraryLifetime.Token);
+    }
+
+    private async Task LoadCategoryLogosAsync(List<(RButton Button, string Label)> pending, CancellationToken token)
+    {
+        foreach (var (badge, label) in pending)
+        {
+            if (token.IsCancellationRequested || badge.IsDisposed) continue;
+            Image? logo;
+            try { logo = await Task.Run(() => ReadConsoleLogo(label), token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            if (logo == null) continue;
+            if (closing || token.IsCancellationRequested || badge.IsDisposed) { logo.Dispose(); continue; }
+            badge.Paint += (_, args) =>
+            {
+                var position = new Point(badge.Width - logo.Width - 8, (badge.Height - logo.Height) / 2);
+                args.Graphics.DrawImageUnscaled(logo, position);
+            };
+            badge.Disposed += (_, _) => logo.Dispose();
+            badge.Invalidate();
+        }
     }
 
     private static Image? ReadConsoleLogo(string category)
@@ -108,8 +128,9 @@ internal sealed partial class CosmicLibraryForm
         if (!File.Exists(path)) return null;
         try
         {
+            if (new FileInfo(path).Length > 4 * 1024 * 1024) return null;
             using var image = Image.FromFile(path);
-            double scale = Math.Min(88d / image.Width, 27d / image.Height);
+            double scale = Math.Min(48d / image.Width, 27d / image.Height);
             return new Bitmap(image, new Size(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale))));
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
@@ -117,20 +138,17 @@ internal sealed partial class CosmicLibraryForm
 
     private void BrowseCollections()
     {
-        using var dialog = new LibraryDialog { Text = "Collections", ClientSize = new Size(360, 118), Padding = new Padding(12) };
-        var choices = new RComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Game collection" };
-        choices.Items.Add("All games");
-        choices.Items.AddRange(CollectionNames());
-        choices.SelectedIndex = Math.Max(0, choices.FindStringExact(collection));
-        var open = Button("Open collection", () => dialog.DialogResult = DialogResult.OK);
-        open.Dock = DockStyle.Bottom;
-        dialog.Controls.AddRange([choices, open]);
-        dialog.AcceptButton = open;
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        SetConsoleView(ConsoleView.Games);
-        collection = choices.SelectedIndex == 0 ? "" : (string)choices.SelectedItem!;
-        ResetPage();
-        if (Current != null) Select(selected, true);
+        var choices = new[] { "All games" }.Concat(CollectionNames()).Select((name, index) =>
+            (Button)Button(name, () =>
+            {
+                CloseConsolePanel();
+                SetConsoleView(ConsoleView.Games);
+                collection = index == 0 ? "" : name;
+                ResetPage();
+                if (Current != null) Select(selected, true);
+            }, index % LibraryButtonColors.Length)).ToArray();
+        ShowConsolePanel("Collections", "Choose a collection to browse.",
+            [Button("Back", CloseConsolePanel, 7), .. choices]);
     }
 
     private void EditCollections()
@@ -146,7 +164,7 @@ internal sealed partial class CosmicLibraryForm
         actions.Controls.AddRange([add, Button("Remove from collection", () => dialog.DialogResult = DialogResult.No, 7)]);
         dialog.Controls.AddRange([name, actions]);
         dialog.AcceptButton = add;
-        var result = dialog.ShowDialog(this);
+        var result = GHelper.UI.ScreenNavigation.Show(this, dialog);
         string value = name.Text.Trim();
         if (value.Length == 0 || result is not (DialogResult.OK or DialogResult.No)) return;
         var membership = (state.Collections ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -169,42 +187,37 @@ internal sealed partial class CosmicLibraryForm
     {
         if (Current is not { } game || launching) return;
         var state = library.Get(game.Path);
-        using var dialog = new LibraryDialog
+
+        Button launchButton = Button("Play game", async () =>
         {
-            Text = game.Name, ClientSize = new Size(720, 420), Padding = new Padding(18)
-        };
-        var title = new Label
+            CloseConsolePanel();
+            await LaunchSelectedAsync();
+        }, 0, primary: true);
+        launchButton.Enabled = play.Enabled;
+        var onlineTrailer = YouTubeTrailerSearch.WatchUri(state.Metadata?.Trailer);
+        Button videoButton = Button(File.Exists(state.Metadata?.LocalVideo) ? "Watch trailer" : "Watch on YouTube", () =>
         {
-            Text = game.Name, Dock = DockStyle.Top, Height = 58, AutoEllipsis = true,
-            ForeColor = CosmicAccent, Font = new Font(Font.FontFamily, 21, FontStyle.Bold)
-        };
-        var description = new LibraryScrollSurfaces.Description
-        {
-            Text = details.Text, AccessibleName = "Game information", Multiline = true, ReadOnly = true,
-            ScrollBars = ScrollBars.None, Dock = DockStyle.Fill, BackColor = Color.FromArgb(20, 22, 31),
-            ForeColor = Color.FromArgb(235, 240, 245), BorderStyle = BorderStyle.None
-        };
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
-        var launch = Button("Play game", () => dialog.DialogResult = DialogResult.OK, 0, primary: true);
-        launch.Enabled = play.Enabled;
-        var video = Button("Watch trailer", () => dialog.DialogResult = DialogResult.Retry, 6);
-        video.Enabled = File.Exists(state.Metadata?.LocalVideo);
-        var pin = Button(state.Favorite ? "Remove favorite" : "Add favorite", () => dialog.DialogResult = DialogResult.Yes, 3);
-        actions.Controls.AddRange([launch, video, pin, Button("Back", () => dialog.DialogResult = DialogResult.Cancel, 7)]);
-        dialog.Controls.AddRange([description, actions, title]);
-        dialog.ActiveControl = launch.Enabled ? launch : video.Enabled ? video : pin;
-        RestoreBrowsing(false);
-        trailer.Stop();
-        var result = dialog.ShowDialog(this);
-        if (closing || IsDisposed) return;
-        if (result == DialogResult.OK) _ = LaunchSelectedAsync();
-        else if (result == DialogResult.Retry)
-        {
+            CloseConsolePanel();
             trailersPaused = false;
-            trailer.PlaySelected(state.Metadata?.LocalVideo);
-            RestoreBrowsing(true);
-        }
-        else if (result == DialogResult.Yes) ToggleFavorite();
-        else RestoreBrowsing(true);
+            if (File.Exists(state.Metadata?.LocalVideo)) trailer.PlaySelected(state.Metadata?.LocalVideo);
+            else if (onlineTrailer != null) OpenTrailerLink(onlineTrailer);
+        }, 6);
+        videoButton.Enabled = File.Exists(state.Metadata?.LocalVideo) || onlineTrailer != null;
+        ShowConsolePanel(game.Name, DescribeGame(game, state),
+            launchButton, videoButton, Button("Media & micro trailers", () =>
+            {
+                CloseConsolePanel();
+                ShowGameMenu(game, gameHub, Point.Empty);
+            }, 6),
+            Button("Save Sync", () =>
+            {
+                using var page = new SaveSyncPage(game.Path, game.Name);
+                ScreenNavigation.Show(this, page);
+            }, 4),
+            Button(state.Favorite ? "Remove favorite" : "Add favorite", () =>
+            {
+                CloseConsolePanel();
+                ToggleFavorite();
+            }, 3), Button("Back", CloseConsolePanel, 7));
     }
 }

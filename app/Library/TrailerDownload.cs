@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,7 +27,8 @@ internal static class TrailerDownload
             .Where(folder => Path.GetFileName(folder).Length == 64 && Path.GetFileName(folder).All(Uri.IsHexDigit)
                 && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0)
             .SelectMany(folder => Directory.EnumerateFiles(folder, "trailer*")
-                .Where(path => Path.GetExtension(path) is ".mp4" or ".m4v" or ".wmv"))
+                .Where(path => Path.GetExtension(path) is ".mp4" or ".m4v" or ".wmv")
+                .Where(path => !Path.GetFileNameWithoutExtension(path).EndsWith(".partial", StringComparison.OrdinalIgnoreCase)))
         : [];
 
     private static void CheckQuota(long size)
@@ -46,7 +48,7 @@ internal static class TrailerDownload
     {
         var configured = AppConfig.GetString(configKey);
         if (!string.IsNullOrWhiteSpace(configured))
-            return Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : null;
+            if (Path.IsPathFullyQualified(configured) && File.Exists(configured)) return configured;
         if (MediaDependencies.Find(executable) is { } managed) return managed;
         foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
@@ -66,26 +68,101 @@ internal static class TrailerDownload
     internal static async Task<string> ImportLocalAsync(string game, string path, CancellationToken token)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is not (".mp4" or ".m4v" or ".wmv")) throw new IOException("Choose an MP4, M4V or WMV file.");
+        if (extension is not (".mp4" or ".m4v" or ".wmv" or ".mov" or ".mkv" or ".webm"))
+            throw new IOException("Choose an MP4, M4V, WMV, MOV, MKV or WebM file.");
         string folder = Folder(game);
         Directory.CreateDirectory(folder);
-        string target = Path.Combine(folder, "trailer-" + Guid.NewGuid().ToString("N") + extension);
+        string target = Path.Combine(folder, "trailer-" + Guid.NewGuid().ToString("N") + ".mp4");
         string temporary = target + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            CheckQuota(new FileInfo(path).Length);
+            long size = new FileInfo(path).Length;
+            if (size is <= 0 or > MaximumBytes) throw new IOException("The video must be between 1 byte and 512 MB.");
+            CheckQuota(size);
             await using (var input = File.OpenRead(path))
             await using (var output = File.Create(temporary))
                 await input.CopyToAsync(output, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, target, true);
+            await StoreCompatibleAsync(temporary, target, token).ConfigureAwait(false);
             return target;
         }
         finally { File.Delete(temporary); }
     }
 
+    internal static async Task<string> CreateMicroTrailerAsync(string game, string path, bool generate, CancellationToken token)
+    {
+        var tools = await MediaDependencies.RequireAsync("FFmpeg", token).ConfigureAwait(false);
+        string extension = generate ? ".mp4" : Path.GetExtension(path).ToLowerInvariant();
+        if (extension is not (".mp4" or ".m4v" or ".wmv")) throw new IOException("Choose an MP4, M4V or WMV file.");
+        string folder = Folder(game);
+        Directory.CreateDirectory(folder);
+        string target = Path.Combine(folder, $"trailer-micro-{Guid.NewGuid():N}{extension}");
+        string stage = target + ".partial" + extension;
+        try
+        {
+            await MediaDependencies.RunMediaAsync(async () =>
+            {
+                const string localProtocols = "file";
+                int seconds = Math.Clamp(AppConfig.Get("cosmic_micro_seconds", 6), 5, 10);
+                if (generate)
+                {
+                    int height = Math.Clamp(AppConfig.Get("cosmic_micro_height", 360), 240, 720);
+                    int clips = Math.Clamp(AppConfig.Get("cosmic_micro_clips", 3), 1, 4);
+                    double sourceDuration = await ReadDurationAsync(tools[1], path, token).ConfigureAwait(false);
+                    if (sourceDuration < seconds * 2) clips = 1;
+                    double clipLength = Math.Min(seconds, sourceDuration) / clips;
+                    static string Time(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
+                    var arguments = new List<string> { "-nostdin", "-v", "error", "-n", "-filter_complex_threads", "2" };
+                    var filters = new List<string>();
+                    string scale = $@"scale=-2:trunc(min(ih\,{height})/2)*2,fps=30,format=yuv420p,setsar=1";
+                    for (int index = 0; index < clips; index++)
+                    {
+                        // Sample the body of the trailer and leave the opening and ending cards outside the montage.
+                        double start = Math.Max(0, sourceDuration - clipLength) * (clips == 1 ? 0.25 : 0.17 + 0.56 * index / (clips - 1));
+                        arguments.AddRange(["-protocol_whitelist", localProtocols, "-threads", "2", "-ss", Time(start),
+                            "-t", Time(clipLength), "-i", path]);
+                        filters.Add($"[{index}:v:0]{scale},setpts=PTS-STARTPTS[v{index}]");
+                    }
+                    filters.Add(string.Concat(Enumerable.Range(0, clips).Select(index => $"[v{index}]")) +
+                        $"concat=n={clips}:v=1:a=0[out]");
+                    arguments.AddRange(["-filter_complex", string.Join(";", filters), "-map", "[out]", "-an", "-sn", "-dn",
+                        "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-movflags", "+faststart", stage]);
+                    await RunToolAsync(tools[0], arguments, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    long length = new FileInfo(path).Length;
+                    if (length is <= 0 or > MaximumBytes) throw new IOException("Micro trailer has an invalid size.");
+                    await using var input = File.OpenRead(path);
+                    await using var output = File.Create(stage);
+                    await input.CopyToAsync(output, token).ConfigureAwait(false);
+                }
+                string probe = await RunToolAsync(tools[1], ["-v", "error", "-protocol_whitelist", localProtocols,
+                    "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", stage],
+                    token).ConfigureAwait(false);
+                using var report = JsonDocument.Parse(probe);
+                var root = report.RootElement;
+                if (!root.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0 ||
+                    streams[0].GetProperty("width").GetInt32() <= 0 || streams[0].GetProperty("height").GetInt32() <= 0 ||
+                    !root.TryGetProperty("format", out var format) || !format.TryGetProperty("duration", out var duration) ||
+                    !double.TryParse(duration.GetString(), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var lengthSeconds) ||
+                    !double.IsFinite(lengthSeconds) || lengthSeconds <= 0 || lengthSeconds > 30)
+                    throw new IOException("Choose a readable micro trailer no longer than 30 seconds.");
+                await RunToolAsync(tools[0], ["-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", localProtocols,
+                    "-i", stage, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                CheckQuota(new FileInfo(stage).Length);
+                File.Move(stage, target);
+            }, token).ConfigureAwait(false);
+            return target;
+        }
+        finally { File.Delete(stage); }
+    }
+
     internal static async Task<string> CacheAsync(string game, Uri uri, CancellationToken token, IProgress<int>? progress = null)
     {
+        using var downloadActivity = BackgroundActivity.TrackDownload();
         if (uri.Scheme != Uri.UriSchemeHttps) throw new ArgumentException("Use an HTTPS trailer URL.");
         string folder = Folder(game);
         Directory.CreateDirectory(folder);
@@ -135,22 +212,10 @@ internal static class TrailerDownload
                 {
                     int height = AppConfig.Get("cosmic_trailer_quality", 720);
                     if (height is not (480 or 720 or 1080)) height = 720;
-                    var info = new ProcessStartInfo(download) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = staging };
-                    foreach (var argument in new[] { "--ignore-config", "--no-cache-dir", "--no-playlist", "--quiet",
+                    await RunToolAsync(download, ["--ignore-config", "--no-cache-dir", "--no-playlist", "--quiet",
                         "--no-js-runtimes", "--js-runtimes", "deno:" + deno, "--max-filesize", "512M", "--ffmpeg-location", ffmpeg,
-                        "-f", $"bv[height<={height}][ext=mp4]+ba[ext=m4a]/b[height<={height}][ext=mp4]",
-                        "--merge-output-format", "mp4", "-o", video, "--", uri.AbsoluteUri })
-                        info.ArgumentList.Add(argument);
-                    using var process = Process.Start(info) ?? throw new IOException("Could not start yt-dlp.");
-                    try { await process.WaitForExitAsync(token).ConfigureAwait(false); }
-                    catch (OperationCanceledException)
-                    {
-                        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-                        catch (InvalidOperationException) { }
-                        await process.WaitForExitAsync().ConfigureAwait(false);
-                        throw;
-                    }
-                    if (process.ExitCode != 0) throw new IOException("yt-dlp could not retrieve this trailer.");
+                        "-f", $"bv[height<={height}][vcodec^=avc1]+ba[ext=m4a]/b[height<={height}][ext=mp4]/b[height<={height}]",
+                        "--merge-output-format", "mp4", "-o", video, "--", uri.AbsoluteUri], token, staging).ConfigureAwait(false);
                 }, token).ConfigureAwait(false);
             }
             else
@@ -161,15 +226,8 @@ internal static class TrailerDownload
             token.ThrowIfCancellationRequested();
             if (!File.Exists(video) || new FileInfo(video).Length is <= 0 or > MaximumBytes)
                 throw new IOException("The provider did not produce a usable MP4.");
-            await using (var header = File.OpenRead(video))
-            {
-                byte[] signature = new byte[8];
-                if (await header.ReadAtLeastAsync(signature, signature.Length, false, token).ConfigureAwait(false) != signature.Length ||
-                    !signature.AsSpan(4).SequenceEqual("ftyp"u8))
-                    throw new IOException("The URL did not return an MP4 video.");
-            }
-            CheckQuota(new FileInfo(video).Length);
-            File.Move(video, saved);
+            await StoreCompatibleAsync(video, saved, token).ConfigureAwait(false);
+            downloadActivity.Complete();
             return saved;
         }
         finally
@@ -177,6 +235,46 @@ internal static class TrailerDownload
             foreach (string item in Directory.EnumerateFiles(staging)) File.Delete(item);
             Directory.Delete(staging);
         }
+    }
+
+    private static async Task StoreCompatibleAsync(string input, string target, CancellationToken token)
+    {
+        var tools = await MediaDependencies.RequireAsync("FFmpeg", token).ConfigureAwait(false);
+        string stage = target + ".partial.mp4";
+        try
+        {
+            string candidate = input;
+            await MediaDependencies.RunMediaAsync(async () =>
+            {
+                string json = await RunToolAsync(tools[1], ["-v", "error", "-protocol_whitelist", "file",
+                    "-show_entries", "stream=codec_type,codec_name,pix_fmt:format=format_name", "-of", "json", input], token).ConfigureAwait(false);
+                using var document = JsonDocument.Parse(json);
+                var streams = document.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+                var video = streams.FirstOrDefault(stream => stream.GetProperty("codec_type").GetString() == "video");
+                if (video.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("No video stream found.");
+                var audio = streams.FirstOrDefault(stream => stream.GetProperty("codec_type").GetString() == "audio");
+                string container = document.RootElement.GetProperty("format").GetProperty("format_name").GetString() ?? "";
+                bool supportedVideo = video.GetProperty("codec_name").GetString() == "h264" &&
+                    video.TryGetProperty("pix_fmt", out var pixel) && pixel.GetString() == "yuv420p";
+                bool supportedAudio = audio.ValueKind == JsonValueKind.Undefined || audio.GetProperty("codec_name").GetString() == "aac";
+                if (supportedVideo && supportedAudio && container.Split(',').Contains("mp4")) return;
+                var arguments = new List<string> { "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file",
+                    "-threads", "2", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn" };
+                if (supportedVideo) arguments.AddRange(["-c:v", "copy"]);
+                else arguments.AddRange(["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]);
+                arguments.AddRange(["-c:a", supportedAudio ? "copy" : "aac", "-movflags", "+faststart", stage]);
+                await RunToolAsync(tools[0], arguments, token).ConfigureAwait(false);
+                candidate = stage;
+            }, token).ConfigureAwait(false);
+            await ValidateAsync(candidate, false, token).ConfigureAwait(false);
+            long size = new FileInfo(candidate).Length;
+            if (size > MaximumBytes) throw new IOException("Compatible trailer exceeds 512 MB.");
+            CheckQuota(size);
+            token.ThrowIfCancellationRequested();
+            File.Move(candidate, target);
+        }
+        finally { File.Delete(stage); }
     }
 
     private static async Task SaveSteamStreamAsync(string[] tools, Uri uri, string path, CancellationToken token)
@@ -198,16 +296,51 @@ internal static class TrailerDownload
         List<string> arguments = ["-nostdin", "-v", "error", "-n", .. inputOptions,
             "-i", uri.AbsoluteUri, "-map", "0:" + video.GetProperty("index").GetInt32()];
         if (audio.ValueKind != JsonValueKind.Undefined) arguments.AddRange(["-map", "0:" + audio.GetProperty("index").GetInt32()]);
-        arguments.AddRange(["-c", "copy", "-movflags", "+faststart", "-t", "180", "-fs", MaximumBytes.ToString(), path]);
+        arguments.AddRange(["-c", "copy", "-movflags", "+faststart", "-fs", MaximumBytes.ToString(), path]);
         await RunToolAsync(tools[0], arguments, token).ConfigureAwait(false);
     }
 
-    private static async Task<string> RunToolAsync(string executable, IEnumerable<string> arguments, CancellationToken token)
+    internal static async Task<bool> IsPlayableAsync(string? path, bool micro, CancellationToken token)
+    {
+        if (!File.Exists(path)) return false;
+        try { await ValidateAsync(path!, micro, token).ConfigureAwait(false); return true; }
+        catch (InvalidDataException ex)
+        {
+            Logger.Capture(micro ? "Validate local micro trailer" : "Validate local full trailer", ex);
+            return false;
+        }
+    }
+
+    private static async Task ValidateAsync(string path, bool micro, CancellationToken token)
+    {
+        var tools = await MediaDependencies.RequireAsync("FFmpeg", token).ConfigureAwait(false);
+        await MediaDependencies.RunMediaAsync(async () =>
+        {
+            double seconds = await ReadDurationAsync(tools[1], path, token).ConfigureAwait(false);
+            if (micro && seconds > 30) throw new InvalidDataException("Micro trailer must be at most 30 seconds.");
+            await RunToolAsync(tools[0], ["-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
+                "-i", path, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
+    private static async Task<double> ReadDurationAsync(string probe, string path, CancellationToken token)
+    {
+        string duration = await RunToolAsync(probe, ["-v", "error", "-protocol_whitelist", "file",
+            "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path], token).ConfigureAwait(false);
+        if (!double.TryParse(duration.Trim(), CultureInfo.InvariantCulture, out double seconds) ||
+            !double.IsFinite(seconds) || seconds <= 0)
+            throw new InvalidDataException("Trailer has no valid duration.");
+        return seconds;
+    }
+
+    internal static async Task<string> RunToolAsync(string executable, IEnumerable<string> arguments, CancellationToken token,
+        string? workingDirectory = null)
     {
         var info = new ProcessStartInfo(executable)
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
         };
+        if (workingDirectory != null) info.WorkingDirectory = workingDirectory;
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new IOException($"Could not start {Path.GetFileName(executable)}.");
         var output = process.StandardOutput.ReadToEndAsync();
@@ -219,9 +352,9 @@ internal static class TrailerDownload
             await process.WaitForExitAsync().ConfigureAwait(false);
             throw;
         }
-        await errors.ConfigureAwait(false);
+        string error = (await errors.ConfigureAwait(false)).Trim();
         if (process.ExitCode != 0)
-            throw new IOException($"{Path.GetFileName(executable)} could not process the public Steam stream. Retry or choose a local trailer.");
+            throw new InvalidDataException($"{Path.GetFileName(executable)} exited with code {process.ExitCode}. {error.Split('\n').LastOrDefault()?.Trim()}");
         return await output.ConfigureAwait(false);
     }
 }

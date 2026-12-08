@@ -18,18 +18,18 @@ internal sealed class LibraryActionsForm : LibraryDialog
         StartPosition = FormStartPosition.CenterParent;
         var labels = new[] { "Name", "Executable, shortcut or URI", "Arguments", "Working directory", "ROM path", "Tracking executable" };
         fields = labels.Select(text => new TextBox { AccessibleName = text, Dock = DockStyle.Fill }).ToArray();
-        type.Items.AddRange(Enum.GetValues<LibraryActionKind>().Cast<object>().ToArray());
+        type.Items.AddRange(Enum.GetValues<LibraryActionKind>().Where(kind => kind != LibraryActionKind.PlayStation).Cast<object>().ToArray());
         type.SelectedIndex = 0;
         var editor = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(8) };
         editor.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 172));
         editor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < fields.Length; i++)
         {
-            editor.Controls.Add(new Label { Text = labels[i], Dock = DockStyle.Fill }, 0, i);
+            editor.Controls.Add(new GHelper.UI.CosmicLabel { Text = labels[i], Dock = DockStyle.Fill }, 0, i);
             editor.Controls.Add(fields[i], 1, i);
             editor.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         }
-        editor.Controls.Add(new Label { Text = "Action type", Dock = DockStyle.Fill }, 0, fields.Length);
+        editor.Controls.Add(new GHelper.UI.CosmicLabel { Text = "Action type", Dock = DockStyle.Fill }, 0, fields.Length);
         editor.Controls.Add(type, 1, fields.Length);
         editor.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 43, Padding = new Padding(7) };
@@ -110,6 +110,6 @@ internal sealed class LibraryActionsForm : LibraryDialog
         chooser.Controls.Add(play);
         chooser.AcceptButton = play;
         list.DoubleClick += (_, _) => { if (list.SelectedItem != null) chooser.DialogResult = DialogResult.OK; };
-        return chooser.ShowDialog(owner) == DialogResult.OK ? list.SelectedItem as LibraryAction : null;
+        return GHelper.UI.ScreenNavigation.Show(owner, chooser) == DialogResult.OK ? list.SelectedItem as LibraryAction : null;
     }
 }

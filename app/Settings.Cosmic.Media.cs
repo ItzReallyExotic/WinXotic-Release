@@ -7,20 +7,43 @@ namespace GHelper;
 
 public partial class SettingsForm
 {
+    private LibraryMediaQueue? backgroundMedia;
+
     private void AddCosmicSettings()
     {
-        var topmost = new CheckBox { Text = "Keep Performance HUD on top", AutoSize = true, Checked = AppConfig.Is("topmost") };
-        topmost.CheckedChanged += (_, _) =>
+        var catalog = new GameLibrary();
+        backgroundMedia = new LibraryMediaQueue(catalog,
+            message => fullscreenLibrary?.ShowMediaStatus(message),
+            path => fullscreenLibrary?.RefreshMedia(path));
+        Disposed += (_, _) => backgroundMedia.Dispose();
+        // Defer the first catalog snapshot until the startup message loop is running.
+        var start = new System.Windows.Forms.Timer { Interval = 1000 };
+        start.Tick += (_, _) =>
         {
-            AppConfig.Set("topmost", topmost.Checked ? 1 : 0);
-            TopMost = topmost.Checked;
+            start.Dispose();
+            if (AppConfig.IsNotFalse("cosmic_trailer_auto_download") && !AppConfig.Is("cosmic_trailer_backfill_v4"))
+            {
+                backgroundMedia.Enqueue(catalog.Games().OrderByDescending(game => File.Exists(catalog.Get(game.Path).Metadata?.LocalVideo)),
+                    false, true, start: false, micro: true);
+                AppConfig.Set("cosmic_trailer_backfill_v4", 1);
+            }
+            backgroundMedia.ResumeWork();
         };
+        start.Start();
+        AddCosmicAction(HudPage.Settings, HudGlyph.Settings, "Customize sidebar", EditSidebarLayout);
+        AddCosmicAction(HudPage.Settings, HudGlyph.Settings, "Restore Default Sidebar Layout", RestoreDefaultSidebarLayout);
         var overlayInGames = new CheckBox { Text = "Limit hardware overlay to games", AutoSize = true, Checked = AppConfig.IsOverlayGameOnly() };
         overlayInGames.CheckedChanged += (_, _) =>
         {
             if (overlayInGames.Checked != AppConfig.IsOverlayGameOnly()) ToggleOverlayGameOnly();
         };
-        AddHudSection(CosmicStack(topmost, overlayInGames), HudPage.Settings, HudGlyph.Settings, "HUD and overlay");
+        var alwaysOnTop = new CheckBox { Text = "Always on Top", AutoSize = true, Checked = AppConfig.IsNotFalse(HudAlwaysOnTopKey) };
+        alwaysOnTop.CheckedChanged += (_, _) =>
+        {
+            AppConfig.Set(HudAlwaysOnTopKey, alwaysOnTop.Checked ? 1 : 0);
+            RefreshHudTopMost();
+        };
+        AddHudSection(CosmicStack(alwaysOnTop, overlayInGames), HudPage.Settings, HudGlyph.Settings, "HUD and overlay");
 
         var spotify = new CheckBox { Text = "Show Spotify widget", AutoSize = true, Checked = AppConfig.IsNotFalse("cosmic_spotify_widget") };
         spotify.CheckedChanged += (_, _) =>
@@ -30,8 +53,8 @@ public partial class SettingsForm
         };
         var rescan = new CheckBox { Text = "Rescan saved ROM folders on open", AutoSize = true, Checked = AppConfig.Is("cosmic_rescan_roms") };
         rescan.CheckedChanged += (_, _) => AppConfig.Set("cosmic_rescan_roms", rescan.Checked ? 1 : 0);
-        var media = CosmicControl("Media and metadata", () => LibraryTrailer.Configure(this));
-        var trailers = CosmicControl("Trailer Settings", () => LibraryTrailer.Configure(this, true));
+        var media = CosmicControl("Media and metadata", () => LibraryTrailer.Configure(this, queue: backgroundMedia));
+        var trailers = CosmicControl("Trailer Settings", () => LibraryTrailer.Configure(this, true, backgroundMedia));
         AddHudSection(CosmicStack(trailers, media, rescan, spotify), HudPage.Settings, HudGlyph.Media, "Library and media");
     }
 

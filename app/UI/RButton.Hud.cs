@@ -30,13 +30,13 @@ namespace GHelper.UI
         private void PaintHud(Graphics graphics, HudButtonAppearance hud)
         {
             int Px(int value) => Math.Max(1, (int)Math.Round(value * DeviceDpi / 96f));
-            bool hovered = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+            float light = Enabled ? Math.Max(Activated ? .45f : 0f, depth) : 0f;
             var bounds = ClientRectangle;
             bounds.Inflate(-Px(1), -Px(2));
             if (bounds.Width < 2 || bounds.Height < 2) return;
             graphics.Clear(Parent?.BackColor ?? hud.Surface);
             Color fill = HudDropHighlighted || (Activated && !hud.Toggle) ? hud.Selected :
-                hovered ? Shift(hud.Surface, hud.Accent, .07f) : hud.Surface;
+                Shift(hud.Surface, hud.Accent, .17f * light * Library.CosmicAppearance.Value("tile_glow") / 100f);
             Color edge = HudDropHighlighted || Focused || (Activated && !hud.Toggle) ? hud.Accent : hud.Border;
             HudDrawing.Surface(graphics, bounds, Px(11), fill, edge);
 
@@ -50,23 +50,27 @@ namespace GHelper.UI
 
             int textLeft = bounds.Left + Px(hud.Centered ? 3 : hud.Icon != HudGlyph.None ? 49 : 5);
             int textRight = Math.Max(textLeft, bounds.Right - Px(hud.Toggle ? 61 : hud.Centered ? 3 : 8));
-            var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
             var textColor = !Enabled ? hud.Muted : Activated && hud.Centered ? hud.Accent : hud.Text;
             var text = Text.Split('·', 2, StringSplitOptions.TrimEntries);
             if (text.Length == 1 || hud.Centered || bounds.Height < Px(35))
             {
                 var textBounds = Rectangle.FromLTRB(textLeft, bounds.Top, textRight, bounds.Bottom);
-                TextRenderer.DrawText(graphics, Text.TrimStart('&'), Font, textBounds, textColor,
-                    flags | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                var caption = Text.TrimStart('&');
+                CosmicTypography.Draw(graphics, caption, IsHudReading(caption) ? CosmicTypography.Instrument : Font,
+                    textBounds, textColor, hud.Accent, ContentAlignment.MiddleCenter, light,
+                    sculpt: Enabled);
             }
             else
             {
                 var textBounds = Rectangle.FromLTRB(textLeft, center.Y - Px(19), textRight, center.Y + Px(1));
-                TextRenderer.DrawText(graphics, text[0], Font, textBounds, textColor,
-                    flags | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                CosmicTypography.Draw(graphics, text[0], CosmicTypography.Command, textBounds, textColor,
+                    hud.Accent, ContentAlignment.MiddleCenter, light, sculpt: Enabled);
                 textBounds.Offset(0, Px(18));
-                TextRenderer.DrawText(graphics, text[1], Font, textBounds, hud.Muted,
-                    flags | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+                bool reading = IsHudReading(text[1]);
+                CosmicTypography.Draw(graphics, text[1], reading ? CosmicTypography.Instrument : Font,
+                    textBounds, reading ? hud.Text : hud.Muted, hud.Accent, ContentAlignment.MiddleCenter, light,
+                    sculpt: Enabled);
             }
 
             if (!hud.Toggle) return;

@@ -7,49 +7,7 @@
 
 **Open your library, pick a game, and get straight into it.** WinXotic brings your Steam games, Windows executables, and emulator titles together in a fullscreen library built for handheld play. Browse rounded game covers, jump to your favorites or recent games, and let the selected game’s trailer take over the background when you pause.
 
-**[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
-
-## Newest preview · v3.1.1-dev.12
-
-[Download the setup wizard, portable ZIP and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.12).
-
-This unsigned Windows x64 preview keeps the HUD hidden at sign-in, fixes library image disposal and resize handling, and adds local Diagnostics under Settings. It preserves existing library data and adds fallback for invalid saved emulator formats.
-
-<!-- winxotic-dev11-start -->
-## Previous preview · v3.1.1-dev.11
-
-[Download the Windows x64 setup wizard, portable ZIP, and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.11) · [Stable releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)
-
-Open **Add ROM** from Home or the fullscreen library, choose a file or folder and an emulator executable, then confirm. When you choose RetroArch, use the searchable dropdown to select an installed core. WinXotic keeps ROMs and companion files in their original locations.
-
-This unsigned preview expands profiles for Xbox, Xbox 360, Switch, Nintendo 3DS, Wii U, PS3 and other supported systems. It also adds KytyPS5 import and launch configuration. Emulator gameplay remains a separate check. See the release notes for details and verification.
-<!-- winxotic-dev11-end -->
-
-<!-- winxotic-dev9-start -->
-## Previous preview · v3.1.1-dev.9
-
-**WinXotic is a Windows x64 handheld companion** with a fullscreen game library, a left-docked Command Center, and device-specific controls for supported ASUS hardware. This unsigned preview focuses on reliable media jobs, ROM launching, and power coordination.
-
-[Download the setup wizard, portable ZIP, and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.9) · [Stable releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)
-
-### Quick start
-
-1. Download **WinXotic-v3.1.1-dev.9-Setup-x64.exe** for the installation wizard. For portable use, extract the full x64 ZIP to a folder and launch `WinXotic.exe`.
-2. Open the WinXotic HUD and select **Home & Game Library**. Use **Add ROM** to select a ROM or folder and emulator executable, then confirm the import. Canceling keeps completed batches, and importing the folder again skips previously imported games.
-3. Open **Performance** for supported power, display, GPU, controller, and battery controls. Enable startup in WinXotic if you want it to run in the background when you sign in.
-
-### Changes in dev.9
-
-- **Media downloads:** Home and the fullscreen library share one queue. Canceling a job no longer drops unrelated artwork or trailer jobs. Cached trailer file checks run in the background.
-- **Dynamic TDP:** The sampling timer no longer overlaps its own callbacks. Dynamic adjustments pause during managed streaming and screen-off download profiles.
-- **ROM launch setup:** WinXotic stops before saving an entry if its configured emulator working directory is unavailable.
-
-### Verification
-
-Windows tests covered both ROM import flows, cancellation and recovery, a simulated emulator launch, and an isolated fullscreen library with 10,000 entries. In a separate 10,000-file fixture scan, the build committed 9,000 new entries in **3.64 seconds**. That measurement used small test files on local storage.
-
-Production emulators, live trailers and streams, and physical power, display, and controller behavior still need device testing. WinXotic builds on G-Helper and is distributed under GPLv3. This preview includes corresponding source, upstream notices, and SHA-256 checksums.
-<!-- winxotic-dev9-end -->
+**[Download Build 20 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.20)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
 ## WinXotic 3.1.0 at a glance
 
@@ -87,7 +45,7 @@ Trusted unattended updates and rollback, full Adaptive TDP and per-game battery 
 
 1. Download and run **WinXotic-v3.1.0-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
 2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
-3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable, **Add ROM** for a ROM and emulator, or **Library tools → Bulk import** for multiple games.
+3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable or **Add ROM** for a single ROM or recursive ROM folder import. The [ROM import guide](docs/winxotic-rom-import.md) covers emulator setup, progress, cancellation, and recovery.
 4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
 
 If the HUD is hidden, click the **WinXotic crown** in the Windows notification area or press **Ctrl+Shift+F12** with the default shortcut.
@@ -197,3 +155,75 @@ This Windows x64 preview adds design capacity and battery health when Windows re
 Use the setup wizard for an installed preview, or extract the portable ZIP to a separate folder. Windows startup can run the preview in the background with the HUD hidden. The setup wizard can provision official Chiaki-ng separately. Console registrations, save maps, and other personal settings are stored locally and are excluded from release packages.
 
 Battery calculation, theme catalog validation, and disposable save tests passed. Adaptive TDP, unattended update and rollback, native PlayStation session controls, automatic save discovery, virtual display integration, and end-to-end hardware testing remain in progress. See the completion register for verification scope.
+
+## Unreleased integration work
+
+Smart Library uses the existing WinXotic importer. Recompiled Games can read supported RecompLauncher installation records and scan existing Longshot and Hookshot folders without reinstalling them. App & System → Updates → Upstream components checks official release information on demand. Native recomp installation, updates, save discovery and Quick Resume are still in development. See the [integration audit](WINXOTIC-MASTER-INTEGRATION.md) and [signing enrollment guide](WINXOTIC-SIGNING.md).
+
+## Local development v3.1.1-dev.1
+
+- **Recomp Launcher** reads existing installations on first opening the page and fills a cover shelf. It uses the shared library, artwork cache, controller navigation and tracked game launcher. Import an existing custom folder using the page's import action.
+- **Scarlett · Quick Resume** suspends and resumes a local game tracked by the fullscreen library. Save before suspending, especially where networked games cannot tolerate a pause. The short-lived guard resumes the process if WinXotic exits or crashes.
+- **Power** provides tracked-game suspension before in-app Sleep or Hibernate and supports the Windows suspend/user-wake notifications delivered to the HUD. The toggle defaults on. Physical power-button policies remain owned by Windows. This is not Scarlett's upstream panel-off download mode, power-plan ownership daemon or persistent multi-game session manager.
+
+## Local development v3.1.1-dev.2
+
+Recomp Launcher populates covers for its entire installed inventory when the shelf opens. It reuses existing RecompLauncher art and cached WinXotic covers, checks the configured providers if automatic artwork is enabled, and generates an offline portrait cover when art is missing. Future Recomp imports get a cover automatically. Later provider artwork can replace the generated presentation while existing custom covers remain intact.
+
+## Local development v3.1.1-dev.3
+
+Quick Resume moved from the sidebar to Power. Finish downloads with screen off handles WinXotic-managed updates, trailers and media dependencies, with optional selection of an existing power profile. A successful session requests Sleep or Hibernate, and a failed transfer leaves automatic sleep disabled. The physical power button retains the Windows sleep action. Third-party download detection and Scarlett's physical power-button daemon are outside this build's scope.
+
+## Local development preview v3.1.1-dev.13
+
+This preview prepares the fullscreen library at its final client size, adds independent local micro trailers and validated clip generation, expands optional IGDB and YouTube discovery, and reports enrichment results by game. Health & Diagnostics can check library integrity and media-tool versions and export local logs and reports. The existing live installation and published releases are separate from this preview.
+
+- **Micro trailers** are in the game's options. Import a local clip, preview it, or generate a clip from a local full trailer you are authorized to edit. Media and Metadata → Trailer Settings selects full, micro, micro followed by full, or static artwork presentation.
+- **Enrichment** schedules one resumable backfill the first time you open the library in this preview. The console shows which media it found. Existing assignments take priority.
+- **Providers** remain optional. Enter session credentials under Media and Metadata → Metadata and Providers. YouTube results are selected manually and previewed on YouTube. Supported local and Steam trailer playback uses the existing library player.
+- **Diagnostics** are under Settings → Health & Diagnostics → Export ZIP. See the [development verification report](docs/winxotic-dev13-media-health.md) for test results and limitations.
+
+## Local development preview v3.1.1-dev.14
+
+WinXotic prepares the destination viewport and applies its dark theme before revealing nested dialogs and fullscreen library routes. The HUD reuses unchanged clipping regions and the trailer renderer keeps artwork visible during decoder startup. See the [transition verification notes](docs/winxotic-dev14-transitions.md).
+
+## Local development preview v3.1.1-dev.15
+
+The regular HUD reopens on Home and uses ordinary Windows window priority. The fullscreen launcher replaces the redundant Home library tile. Per-game profile and removal actions are now in the fullscreen library. Platform names render independently of optional logos. The new sidebar editor, YouTube link workflow, Game Details media shortcut, missing-media backfill command, and plain-text diagnostics extend existing WinXotic features. See the [dev.15 stability report](docs/winxotic-dev15-stability.md).
+## WinXotic dev.19 direct sidebar reordering
+
+Drag any icon directly with a mouse or touchscreen. Neighboring icons move as the insertion marker changes. Clicking or tapping opens the same destination after a reorder. The two bottom shortcuts start in their original positions and can move to any slot. The order is saved on drop. **Settings → Restore Default Sidebar Layout** resets it, and the existing sidebar editor still offers icon, visibility, and keyboard/controller controls.
+
+Pre-Release WinForms checks exercised direct movement, animated intermediate bounds, insertion marks, navigation callbacks, canceled drops, Windows touch-message handling, movement across a scrollable rail, saved-layout reload, and the restore action. Physical touchscreen and controller hardware were outside this test.
+
+# WinXotic dev.18 media and sidebar handoff
+
+This build continues the dev.15 source at commit `230e224` and the dev.16 sidebar and media queue work. The existing WinXotic catalog uses `phase4_library_catalog` and `phase4_library_state` in `%APPDATA%\GHelper\config.json`. Managed tools are under `%LOCALAPPDATA%\WinXotic\MediaTools`. The default trailer cache is `%LOCALAPPDATA%\WinXotic\Trailers`.
+
+## API-key-free trailer workflow
+
+- **Media and metadata → Trailer Management** offers bulk full and micro imports, verification, queue inspection, cancellation, retries, dependency repair and updates, and diagnostics export. The fullscreen game menu retains local imports, Steam/YouTube searches, online link association, previews, replacement, and micro regeneration.
+- The default discovery order uses saved approved local sources and Steam, followed by optional IGDB where available and public YouTube search via yt-dlp. YouTube discovery and public-link validation use no developer credentials. Approved YouTube channels are an optional filter. Retro matching uses the normalized title and platform, including aliases such as GBA and N64, and labels gameplay/promotional fallbacks. An ambiguous result stays in the queue with an explanation.
+- Public YouTube results are watch links. Explicitly authorized retrieval and publisher-direct MP4, Steam video, and local imports feed the local cache. New local media is checked with FFprobe and decoded with FFmpeg. Compatible files are preserved as-is and incompatible files are converted to H.264/AAC MP4 as needed. Micro trailers use three muted scenes and a six-second target by default, with configurable scene count, duration, and height.
+- The dependency manager probes local tools, checks upstream integrity information when provisioning managed executables, and retains the previous package for rollback. Repair skips working tools. WinXotic does not read browser credentials.
+- The settings sidebar keeps optional visibility and icon customization. Right-click the rail, select **Edit Sidebar**, drag an icon to a marked insertion point, and use **Lock Sidebar** when finished. The existing layout editor provides **Move Up** and **Move Down** for non-drag input.
+
+## Playnite reference
+
+Reviewed darklinkpower's [Extra Metadata Loader](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/source/Generic/ExtraMetadataLoader/ExtraMetadataLoader.cs), its [media configuration and setup](https://github.com/darklinkpower/PlayniteExtensionsCollection/wiki/Extra-Metadata-Loader), [video retrieval service](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/source/Generic/ExtraMetadataLoader/Services/VideosDownloader.cs), [FFprobe and montage processing](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/source/Generic/ExtraMetadataLoader/VideosProcessor/VideoProcessor.cs), and [per-game paths](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/source/Generic/ExtraMetadataLoader/Helpers/ExtraMetadataHelper.cs). The current [Extra Metadata Tools module](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/source/Generic/ExtraMetadataTools/ExtraMetadataTools.psm1) also contains theme-media commands. The shared upstream repository is [MIT-licensed](https://github.com/darklinkpower/PlayniteExtensionsCollection/blob/master/LICENSE). WinXotic uses its own UI, queue, process runner, media paths, and matching code.
+
+## Ally release and verification
+
+Dev.17 automatically opened the persistent backfill on the existing RC72LA Ally X through its existing scheduled startup task. All 49 pre-existing local full trailers had passed FFprobe duration and FFmpeg decoding, and dev.17 generated and associated 49 micro trailers from those local sources. It provisioned yt-dlp without a Google key. Dev.18 improves retro platform classification, codec compatibility, package repair behavior, and queue checkpointing.
+
+See [Ally verification](docs/Ally-Media-Verification.md) for the deployment and last observed production catalog counts. An online association and a downloaded local trailer are independent outcomes. A micro trailer requires a permitted local video.
+
+## Earlier work and engineering references
+
+The project history remains available in `git log --all`. The [completion register](WINXOTIC-COMPLETION-REGISTER.md), [master integration notes](WINXOTIC-MASTER-INTEGRATION.md), [feature inventory](WINXOTIC-FEATURE-INVENTORY.md), [feature matrix](WINXOTIC-FEATURE-MATRIX.md), [performance report](WINXOTIC-PERFORMANCE-REPORT.md), and [roadmap](WINXOTIC-ROADMAP.md) carry forward the prior release and engineering record.
+
+Recent baselines include v3.1.0 distribution and Lossless Scaling hotkeys (`35695ca`), upstream discovery and release signing (`debca4e`), Recomp artwork and Scarlett Quick Resume (`c5d047e`, `da4337d`), Power integration (`bbe8b29`), fullscreen navigation (`9ea3b88`, `0222757`), bulk ROM import (`7b38c75`, `30876e7`), emulator profiles and diagnostics (`4f82b0e`, `b92b854`), media health and micro playback (`645921b`), and the dev.15 first-paint and navigation baseline (`230e224`).
+
+Media entry points are `app/Library/LibraryMediaQueue.cs`, `TrailerDownload.cs`, `MediaDependencies.cs`, `YouTubeTrailerSearch.cs`, and `LibraryTrailer.cs`. The startup bridge is in `app/Settings.Cosmic.Media.cs`. Sidebar order is in `app/Settings.HudSidebar.cs`.
+
+Build with .NET 10 using `dotnet publish app/GHelper.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64`. Use `Build-Exotic.ps1 -AdlxSdkRoot <SDK path> -PublishOutput <destination>` to build the native AMD ADLX bridge from source as well.

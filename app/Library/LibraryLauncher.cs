@@ -3,10 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace GHelper.Library;
 
-internal enum LibraryActionKind { Executable, Shortcut, Storefront, Emulator, TrustedScript }
+internal enum LibraryActionKind { Executable, Shortcut, Storefront, Emulator, TrustedScript, PlayStation }
 
 internal sealed record LibraryAction(string Name, LibraryActionKind Kind, string Target, string Arguments = "",
-    string WorkingDirectory = "", string Rom = "", string TrackingExecutable = "")
+    string WorkingDirectory = "", string Rom = "", string TrackingExecutable = "",
+    GHelper.Streaming.PlayStationConsole? Console = null)
 {
     public override string ToString() => Name;
 }
@@ -69,6 +70,14 @@ internal static class LibraryLauncher
 
     internal static ProcessStartInfo Build(LibraryAction action)
     {
+        if (action.Kind == LibraryActionKind.PlayStation)
+        {
+            var console = action.Console ?? throw new InvalidOperationException("Re-add this console from Exotic PlayStation.");
+            string client = GHelper.Streaming.PlayStationBackend.Find() ??
+                throw new IOException("Install Chiaki-ng from Exotic PlayStation before connecting.");
+            return GHelper.Streaming.PlayStationBackend.BuildStart(client,
+                GHelper.Streaming.PlayStationBackend.StreamArguments(console.Nickname, console.Address, console.Profile, console.Presentation));
+        }
         if (action.Kind == LibraryActionKind.Storefront)
         {
             if (!Uri.TryCreate(action.Target, UriKind.Absolute, out var uri) ||

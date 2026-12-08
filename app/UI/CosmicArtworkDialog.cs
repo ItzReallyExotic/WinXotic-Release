@@ -31,14 +31,14 @@ internal sealed class CosmicArtworkDialog : LibraryDialog
         kinds.SelectedIndex = 0;
         results = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Artwork choices" };
         picture = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "Artwork preview" };
-        status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        status = new GHelper.UI.CosmicLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
 
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 2, RowCount = 6 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 47));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 53));
         for (int row = 0; row < grid.RowCount; row++)
             grid.RowStyles.Add(row == 3 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, 32));
-        grid.Controls.Add(new Label { Text = "Game title", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
+        grid.Controls.Add(new GHelper.UI.CosmicLabel { Text = "Game title", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
         grid.Controls.Add(title, 1, 0);
         grid.Controls.Add(query, 0, 1);
         grid.Controls.Add(ButtonFor("Search artwork", SearchAsync), 1, 1);
@@ -73,7 +73,9 @@ internal sealed class CosmicArtworkDialog : LibraryDialog
         {
             operation?.Cancel();
             operation?.Dispose();
-            picture.Image?.Dispose();
+            var image = picture.Image;
+            picture.Image = null;
+            image?.Dispose();
         };
     }
 

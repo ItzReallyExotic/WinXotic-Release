@@ -302,7 +302,7 @@ namespace GHelper
                 VisualizeDPIButtons();
                 VisualizeCurrentDPIProfile();
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         // Logic for Delete Area
@@ -490,7 +490,7 @@ namespace GHelper
                 ls.RGBColor = c;
                 UpdateLightingSettings(ls, visibleZone);
             };
-            colorDlg.ShowDialog(this);
+            GHelper.UI.ScreenNavigation.Show(this, colorDlg);
         }
 
         private void SliderLowBatteryWarning_ValueChanged(object? sender, EventArgs e)
@@ -1397,7 +1397,7 @@ namespace GHelper
                 OpenFileDialog ofd = new OpenFileDialog();
                 ofd.Filter = "WinXotic Mouse Profile V1 (*.gmp1)|*.gmp1";
 
-                if (ofd.ShowDialog() == DialogResult.OK)
+                if (GHelper.UI.ScreenNavigation.Pick(this, ofd) == DialogResult.OK)
                 {
                     data = File.ReadAllBytes(ofd.FileName);
                 }
@@ -1416,7 +1416,7 @@ namespace GHelper
             if (!mouse.Import(data))
             {
                 Logger.WriteLine("Failed to import mouse profile");
-                MessageBox.Show(Properties.Strings.MouseImportFailed);
+                GHelper.UI.ScreenNavigation.Message(this, Properties.Strings.MouseImportFailed, Text);
             }
             else
             {
@@ -1436,7 +1436,7 @@ namespace GHelper
                 SaveFileDialog sfd = new SaveFileDialog();
                 sfd.Filter = "WinXotic Mouse Profile V1 (*.gmp1)|*.gmp1";
 
-                if (sfd.ShowDialog() == DialogResult.OK)
+                if (GHelper.UI.ScreenNavigation.Pick(this, sfd) == DialogResult.OK)
                 {
                     File.WriteAllBytes(sfd.FileName, mouse.Export());
                 }

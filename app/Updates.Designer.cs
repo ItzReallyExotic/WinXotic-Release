@@ -1,4 +1,4 @@
-﻿using GHelper.UI;
+using GHelper.UI;
 
 namespace GHelper
 {
@@ -32,23 +32,23 @@ namespace GHelper
         {
             components = new System.ComponentModel.Container();
             tableBios = new TableLayoutPanel();
-            labelBIOS = new Label();
+            labelBIOS = new GHelper.UI.CosmicLabel();
             pictureBios = new PictureBox();
             panelBiosTitle = new Panel();
-            labelUpdates = new Label();
+            labelUpdates = new GHelper.UI.CosmicLabel();
             buttonRefresh = new RButton();
             panelBios = new Panel();
             panelDrivers = new Panel();
             tableDrivers = new TableLayoutPanel();
             panelDriversTitle = new Panel();
-            labelDrivers = new Label();
+            labelDrivers = new GHelper.UI.CosmicLabel();
             pictureDrivers = new PictureBox();
             tableLayoutLegend = new TableLayoutPanel();
-            labelSerialTitle = new Label();
-            labelLegendGreen = new Label();
-            labelLegendGray = new Label();
-            labelLegendRed = new Label();
-            labelLegend = new Label();
+            labelSerialTitle = new GHelper.UI.CosmicLabel();
+            labelLegendGreen = new GHelper.UI.CosmicLabel();
+            labelLegendGray = new GHelper.UI.CosmicLabel();
+            labelLegendRed = new GHelper.UI.CosmicLabel();
+            labelLegend = new GHelper.UI.CosmicLabel();
             toolTip = new ToolTip(components);
             textSerial = new RTextBox();
             ((System.ComponentModel.ISupportInitialize)pictureBios).BeginInit();

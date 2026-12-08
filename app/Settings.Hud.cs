@@ -1,4 +1,5 @@
 using GHelper.UI;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace GHelper
@@ -14,12 +15,12 @@ namespace GHelper
         private static readonly Color HudText = Color.FromArgb(239, 246, 249);
         private static readonly Color HudMuted = Color.FromArgb(161, 184, 198);
 
-        private enum HudPage { Home, Quick, Capture, Social, Media, Shortcuts, Browser, Tools, Settings }
+        private enum HudPage { Home, Quick, Capture, Social, Media, Remote, PlayStation, Shortcuts, Browser, Tools, Settings, SmartLibrary, Recompiled, SyncSave, LibraryShortcut, PowerMenu }
         [Flags]
         private enum HudFilter { All = 0, Display = 1, Frames = 2, Gpu = 4, Scaling = 8, System = 16, Battery = 32, Controller = 64 }
 
         private sealed record HudCard(Control Surface, Control Content, HudPage Page, HudFilter Filter,
-            string Id, RButton? Overview);
+            string Id, RButton? Overview, bool FullWidth);
 
         private readonly List<HudCard> hudCards = [];
         private Panel? hudViewport;
@@ -27,7 +28,8 @@ namespace GHelper
         private Font? hudTileFont;
         private bool layingOutHud;
         private bool hudLayoutPending;
-        private HudPage hudPage = HudPage.Quick;
+        private HudPage hudPage = HudPage.Home;
+        private Func<bool>? backHudPage;
         private HudFilter hudFilter;
         private bool editingHud;
         private int hudPageIndex;
@@ -56,6 +58,7 @@ namespace GHelper
 
         internal void PositionHudDialog(Form dialog)
         {
+            if (!dialog.TopLevel) return;
             Rectangle area = Screen.FromControl(this).WorkingArea;
             if (dialog.AutoScroll && dialog.Height > area.Height)
                 dialog.MaximumSize = new Size(dialog.MaximumSize.Width, area.Height);
@@ -82,6 +85,25 @@ namespace GHelper
             return changed;
         }
 
+        private const string HudAlwaysOnTopKey = "cosmic_hud_always_on_top";
+
+        internal void RefreshHudTopMost()
+        {
+            if (IsDisposed || Disposing || !IsHandleCreated) return;
+            bool enabled = Visible && !ScreenNavigation.HasChildRoute(this) && AppConfig.IsNotFalse(HudAlwaysOnTopKey);
+            const int extendedStyle = -20, topmostStyle = 0x0008;
+            if (((GetWindowLong(Handle, extendedStyle) & topmostStyle) != 0) == enabled) return;
+            const uint noMove = 0x0002, noSize = 0x0001, noActivate = 0x0010;
+            SetWindowPos(Handle, enabled ? -1 : -2, 0, 0, 0, 0, noMove | noSize | noActivate);
+        }
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        private static extern int GetWindowLong(nint window, int index);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
         private void InitializeHud()
         {
             SuspendLayout();
@@ -93,10 +115,13 @@ namespace GHelper
             Text = "WinXotic";
             Icon = WinXoticBrand.AppIcon;
             ShowIcon = true;
-            TopMost = AppConfig.Is("topmost");
+            TopMost = false;
+            VisibleChanged += (_, _) => RefreshHudTopMost();
+            HandleCreated += (_, _) => RefreshHudTopMost();
             Opacity = Math.Clamp(AppConfig.Get("cosmic_opacity", 94), 85, 100) / 100d;
             DockHud(Screen.PrimaryScreen ?? Screen.FromControl(this));
-            hudTileFont = new Font(Font.FontFamily, 9.5f);
+            InitializeHudController();
+            hudTileFont = new Font(CosmicTypography.Command.FontFamily, 9.5f);
             Disposed += (_, _) => hudTileFont.Dispose();
 
             var rail = new Panel
@@ -111,16 +136,18 @@ namespace GHelper
             crown.Paint += (_, e) => HudDrawing.Icon(e.Graphics, HudGlyph.Crown,
                 new Point(crown.Width / 2, crown.Height / 2), HudPixels(25), HudAccent);
             var railLinks = new Panel { Dock = DockStyle.Fill, BackColor = HudRail, AutoScroll = true };
-            var power = CreateHudLink("", "Power menu", HudGlyph.Shutdown);
+            var power = ConfigureHudLink(new HudSidebarButton(), "", "Power menu", HudGlyph.Shutdown);
             hudRailColors[power] = Color.Coral;
             toolTip.SetToolTip(power, "Power menu");
-            power.Dock = DockStyle.Bottom;
             power.Height = HudPixels(37);
             var powerMenu = CreateCosmicPowerMenu();
             power.ContextMenuStrip = powerMenu;
-            power.Click += (_, _) => powerMenu.Show(power, new Point(power.Width, power.Height), ToolStripDropDownDirection.AboveRight);
+            power.Click += (_, _) => GHelper.UI.ScreenNavigation.Menu(this, "Power", powerMenu.Items);
+            var libraryLink = ConfigureHudLink(new HudSidebarButton(), "", "Return to library", HudGlyph.Controller);
+            libraryLink.Height = HudPixels(37);
+            libraryLink.Click += (_, _) => OpenFullscreenLibrary();
+            toolTip.SetToolTip(libraryLink, "Return to library");
             rail.Controls.Add(railLinks);
-            rail.Controls.Add(power);
             rail.Controls.Add(crown);
 
             var main = new Panel
@@ -154,6 +181,7 @@ namespace GHelper
             panelCPUTitle.Height = HudPixels(23);
             picturePerf.Visible = false;
             labelPerf.Dock = DockStyle.Fill;
+            labelCPUFan.Font = CosmicTypography.Instrument;
             labelPerf.Font = new Font(Font.FontFamily, 9, FontStyle.Bold);
             tablePerf.Controls.Remove(buttonFans);
             tablePerf.ColumnCount = 3;
@@ -172,7 +200,7 @@ namespace GHelper
                 Padding = new Padding(0, 0, 0, HudPixels(6))
             };
 
-            var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true, TabStop = false };
+            var viewport = new HudViewport { Dock = DockStyle.Fill, AutoScroll = true, TabStop = false };
             hudViewport = viewport;
             viewport.Resize += (_, _) => QueueHudLayout();
             viewport.VisibleChanged += (_, _) => QueueHudLayout();
@@ -189,6 +217,12 @@ namespace GHelper
             AddHudSection(panelMatrix, HudPage.Tools, HudGlyph.Frames, "AniMe Matrix");
             AddHudSection(panelRearLight, HudPage.Tools, HudGlyph.Sun, "Rear Lighting");
             AddHudSection(panelFooter, HudPage.Tools, HudGlyph.Tools, "Utilities");
+            tableLayoutKeyboard.ColumnStyles[0].Width = 31;
+            tableLayoutKeyboard.ColumnStyles[1].Width = 31;
+            tableLayoutKeyboard.ColumnStyles[2].Width = 38;
+            tableLayoutKeyboard.SetColumn(comboKeyboard, 2);
+            labelCharge.Width = HudPixels(92);
+            labelCharge.Font = CosmicTypography.Body;
             AddHudSection(panelKeyboard, HudPage.Settings, HudGlyph.Keyboard, "Keyboard & Lighting");
             AddHudSection(panelStartup, HudPage.Settings, HudGlyph.Power, "Startup");
             AddHudSection(panelVersion, HudPage.Settings, HudGlyph.Settings, "App & System");
@@ -229,6 +263,7 @@ namespace GHelper
                 viewport.AutoScrollPosition = Point.Empty;
                 heading.Text = pageLinks.First(link => link.Page == hudPage).Button.AccessibleName;
                 bool quick = hudPage == HudPage.Quick;
+                ApplyCosmicHudLayers();
                 viewport.AutoScroll = !quick;
                 filters.Visible = quick;
                 profiles.Visible = quick && !editingHud && hudFilter is HudFilter.All or HudFilter.System;
@@ -243,6 +278,43 @@ namespace GHelper
                 viewport.ResumeLayout();
                 LayoutHudCards();
             }
+            var history = new Stack<(HudPage Page, HudFilter Filter, Control? Focus)>();
+            void RememberLocation() => history.Push((hudPage, hudFilter, ScreenNavigation.FocusedWithin(this)));
+            void ResetHudHome()
+            {
+                history.Clear();
+                editingHud = false;
+                hudPage = HudPage.Home;
+                hudFilter = HudFilter.All;
+                Navigate();
+                ControllerNavigation.FocusFirst(viewport);
+            }
+            VisibleChanged += (_, _) =>
+            {
+                if (Visible && !ScreenNavigation.HasChildRoute(this)) ResetHudHome();
+            };
+            backHudPage = () =>
+            {
+                if (editingHud)
+                {
+                    editingHud = false;
+                    Navigate();
+                    return true;
+                }
+                if (!history.TryPop(out var previous))
+                {
+                    if (hudPage == HudPage.Home) return false;
+                    hudPage = HudPage.Home;
+                    hudFilter = HudFilter.All;
+                    Navigate();
+                    return true;
+                }
+                (hudPage, hudFilter) = (previous.Page, previous.Filter);
+                Navigate();
+                if (previous.Focus?.CanFocus == true) previous.Focus.Focus();
+                else pageLinks.First(link => link.Page == hudPage).Button.Focus();
+                return true;
+            };
             returnToPerformance = () =>
             {
                 hudPage = HudPage.Quick;
@@ -250,6 +322,8 @@ namespace GHelper
             };
             selectHudFilter = filter =>
             {
+                if (hudFilter == filter) return;
+                if (!editingHud) RememberLocation();
                 hudFilter = filter;
                 Navigate();
             };
@@ -270,10 +344,15 @@ namespace GHelper
             (HudPage Page, string Name, HudGlyph Icon)[] pages =
             [
                 (HudPage.Home, "Home & Game Library", HudGlyph.Home),
+                (HudPage.SmartLibrary, "Smart Library", HudGlyph.Shortcuts),
+                (HudPage.Recompiled, "Recomp Launcher", HudGlyph.Controller),
+                (HudPage.SyncSave, "Sync Save", HudGlyph.Streaming),
                 (HudPage.Quick, "Performance", HudGlyph.Frames),
                 (HudPage.Capture, "Screenshots & Recording", HudGlyph.Capture),
                 (HudPage.Social, "Social", HudGlyph.Social),
                 (HudPage.Media, "Media", HudGlyph.Media),
+                (HudPage.Remote, "Exotic Remote", HudGlyph.Streaming),
+                (HudPage.PlayStation, "Exotic PlayStation", HudGlyph.Controller),
                 (HudPage.Shortcuts, "App Shortcuts", HudGlyph.Shortcuts),
                 (HudPage.Browser, "Browser", HudGlyph.Browser),
                 (HudPage.Tools, "Tools", HudGlyph.Tools),
@@ -282,25 +361,33 @@ namespace GHelper
             toolTip.InitialDelay = 650;
             toolTip.ReshowDelay = 350;
             Color[] railColors = [CosmicAccents[0], CosmicAccents[1], CosmicAccents[2], CosmicAccents[3],
-                CosmicAccents[4], Color.SkyBlue, Color.Plum, Color.PeachPuff, Color.LightSalmon];
+                CosmicAccents[4], Color.SkyBlue, Color.CornflowerBlue, Color.MediumTurquoise, Color.Plum, Color.PeachPuff, Color.LightSalmon];
             foreach (var (page, name, icon) in pages)
             {
-                var button = CreateHudLink("", name, icon);
-                hudRailColors[button] = railColors[pageLinks.Count];
-                button.Dock = DockStyle.Top;
+                var button = ConfigureHudLink(new HudSidebarButton(), "", name, icon);
+                hudRailColors[button] = railColors[pageLinks.Count % railColors.Length];
                 button.Height = HudPixels(37);
                 button.Click += (_, _) =>
                 {
                     toolTip.Hide(button);
+                    if (hudPage != page) RememberLocation();
                     hudPage = page;
                     editingHud = false;
                     Navigate();
+                    ControllerNavigation.FocusFirst(viewport);
                 };
                 toolTip.SetToolTip(button, name);
                 railLinks.Controls.Add(button);
                 button.BringToFront();
                 pageLinks.Add((page, button));
+                sidebarEntries.Add(new(page, name, icon, button));
             }
+
+            railLinks.Controls.Add(libraryLink);
+            railLinks.Controls.Add(power);
+            sidebarEntries.Add(new(HudPage.LibraryShortcut, "Return to library", HudGlyph.Controller, libraryLink));
+            sidebarEntries.Add(new(HudPage.PowerMenu, "Power menu", HudGlyph.Shutdown, power));
+            EnableSidebarReordering(railLinks);
 
             (HudFilter Filter, string Name)[] filterItems =
             [
@@ -334,12 +421,19 @@ namespace GHelper
 
             Controls.Add(main);
             Controls.Add(rail);
+            InitializeCosmicLive(main, rail);
             Navigate();
             ApplyHudTheme();
             ResumeLayout(true);
         }
 
-        private Label CreateHudLabel(string text, int size, Color color) => new()
+        private Label CreateHudLabel(string text, int size, Color color) => size >= 13 ? new CosmicHeading
+        {
+            Text = text,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = color,
+            Font = CosmicTypography.Heading(size)
+        } : new GHelper.UI.CosmicLabel()
         {
             Text = text,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -370,13 +464,13 @@ namespace GHelper
         }
 
         private void AddHudAction(RButton button, HudFilter filter, HudGlyph icon, bool toggle = false,
-            HudPage page = HudPage.Quick)
+            HudPage page = HudPage.Quick, bool fullWidth = false)
         {
             StyleHudButton(button, icon, toggle);
             button.Dock = DockStyle.None;
             hudViewport!.Controls.Add(button);
             AddHudCard(button, button, page, filter, icon,
-                string.IsNullOrEmpty(button.Name) ? button.AccessibleName ?? button.Text : button.Name);
+                string.IsNullOrEmpty(button.Name) ? button.AccessibleName ?? button.Text : button.Name, fullWidth);
         }
 
         private Color HudTileAccent(HudGlyph icon, HudFilter filter)
@@ -389,28 +483,28 @@ namespace GHelper
         }
 
         private void AddHudSection(Panel section, HudPage page, HudGlyph icon, string heading,
-            HudFilter filter = HudFilter.All)
+            HudFilter filter = HudFilter.All, bool fullWidth = false)
         {
             var surface = new Panel { BackColor = Color.Transparent };
             surface.Paint += (_, e) =>
             {
                 HudDrawing.Surface(e.Graphics, surface.ClientRectangle, HudPixels(12), HudSurface, HudBorder);
                 HudDrawing.Icon(e.Graphics, icon, new Point(HudPixels(24), HudPixels(22)), HudPixels(24), HudTileAccent(icon, filter));
-                TextRenderer.DrawText(e.Graphics, heading, hudTileFont, new Rectangle(HudPixels(44), 0,
-                    Math.Max(0, surface.Width - HudPixels(53)), HudPixels(43)), HudText,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                CosmicTypography.Draw(e.Graphics, heading, CosmicTypography.Command, new Rectangle(HudPixels(44), 0,
+                    Math.Max(0, surface.Width - HudPixels(53)), HudPixels(43)), HudText, HudTileAccent(icon, filter),
+                    ContentAlignment.MiddleLeft, .38f);
             };
             surface.Padding = new Padding(HudPixels(10), HudPixels(39), HudPixels(10), HudPixels(7));
             section.Padding = Padding.Empty;
             surface.Controls.Add(section);
             hudViewport!.Controls.Add(surface);
             section.BackColor = HudSurface;
-            AddHudCard(surface, section, page, filter, icon, heading);
+            AddHudCard(surface, section, page, filter, icon, heading, fullWidth);
             section.VisibleChanged += (_, _) => QueueHudLayout();
             section.SizeChanged += (_, _) => QueueHudLayout();
         }
 
-        private void AddHudCard(Control surface, Control content, HudPage page, HudFilter filter, HudGlyph icon, string title)
+        private void AddHudCard(Control surface, Control content, HudPage page, HudFilter filter, HudGlyph icon, string title, bool fullWidth = false)
         {
             string id = $"{(surface == content ? "action" : "section")}:{title}";
             RButton? overview = null;
@@ -467,7 +561,7 @@ namespace GHelper
                 };
                 hudDropTargets.Add(tile, source => MoveHudCard(source, id));
             }
-            hudCards.Add(new(surface, content, page, filter, id, overview));
+            hudCards.Add(new(surface, content, page, filter, id, overview, fullWidth));
         }
 
         private void InitializeHudPager(Panel viewport)
@@ -550,6 +644,17 @@ namespace GHelper
             AppConfig.Set("cosmic_hud_categories", JsonSerializer.Serialize(hudCategoryOverrides));
         }
 
+        private sealed class HudViewport : Panel
+        {
+            internal HudViewport()
+            {
+                DoubleBuffered = true;
+                ResizeRedraw = true;
+            }
+        }
+
+        private Rectangle? hudViewportClip;
+
         private void QueueHudLayout()
         {
             if (layingOutHud || hudLayoutPending || !IsHandleCreated || IsDisposed) return;
@@ -575,9 +680,12 @@ namespace GHelper
                 int total = Math.Max(1, viewport.Width - (performance ? 0 : SystemInformation.VerticalScrollBarWidth));
                 int half = Math.Max(1, (total - gap) / 2);
                 var scroll = viewport.AutoScrollPosition;
-                var visibleCards = new List<(Control Surface, int Height)>();
+                var visibleCards = new List<(Control Surface, int Height, bool FullWidth)>();
                 var ordered = performance ? OrderedPerformanceCards() : hudCards.Where(card => card.Page == hudPage);
                 var eligible = ordered.Where(card => card.Id != "section:Spotify" || AppConfig.IsNotFalse("cosmic_spotify_widget"))
+                    .Where(card => card.Id != "section:PlayStation Streaming" || BackgroundActivity.PlayStation)
+                    .Where(card => card.Id != "section:Streaming" || !BackgroundActivity.PlayStation && (BackgroundActivity.Streaming ||
+                        GHelper.Streaming.RemoteSettings.Hosts().Length > 0))
                     .Where(card => !performance || hudFilter == HudFilter.All ||
                         (EffectiveHudFilter(card.Id, card.Filter) & hudFilter) != 0).ToArray();
                 int overviewRows = Math.Max(1, (eligible.Length + 1) / 2);
@@ -603,22 +711,24 @@ namespace GHelper
                     }
                     if (summary)
                         UpdateHudOverview(card);
-                    surface.Width = half;
+                    surface.Width = card.FullWidth ? total : half;
                     surface.PerformLayout();
                     int height = overview ? compactHeight : HudPixels(54);
                     if (!summary && surface != card.Content)
                         height = Math.Max(height, surface.Padding.Vertical + card.Content.Height);
-                    visibleCards.Add((surface, height));
+                    visibleCards.Add((surface, height, card.FullWidth));
                 }
 
-                var rows = new List<(int First, int Height)>();
-                for (int i = 0; i < visibleCards.Count; i += 2)
-                    rows.Add((i, i + 1 < visibleCards.Count
-                        ? Math.Max(visibleCards[i].Height, visibleCards[i + 1].Height)
-                        : visibleCards[i].Height));
+                var rows = new List<(int First, int Count, int Height)>();
+                for (int i = 0; i < visibleCards.Count;)
+                {
+                    bool pair = !visibleCards[i].FullWidth && i + 1 < visibleCards.Count && !visibleCards[i + 1].FullWidth;
+                    rows.Add((i, pair ? 2 : 1, pair ? Math.Max(visibleCards[i].Height, visibleCards[i + 1].Height) : visibleCards[i].Height));
+                    i += pair ? 2 : 1;
+                }
 
                 int pagerHeight = HudPixels(31);
-                List<List<(int First, int Height)>> pages = [[]];
+                List<List<(int First, int Count, int Height)>> pages = [[]];
                 bool needsPager = performance && rows.Sum(row => row.Height + gap) + gap > viewport.ClientSize.Height;
                 int reserved = needsPager ? pagerHeight + gap : 0;
                 int remaining = viewport.ClientSize.Height - reserved - gap;
@@ -634,19 +744,29 @@ namespace GHelper
                 }
                 hudPageIndex = Math.Clamp(hudPageIndex, 0, pages.Count - 1);
                 var shownRows = pages[hudPageIndex];
-                var shownIndices = shownRows.Select(row => row.First).ToHashSet();
+                var shownIndices = shownRows.SelectMany(row => Enumerable.Range(row.First, row.Count)).ToHashSet();
                 for (int i = 0; i < visibleCards.Count; i++)
-                    visibleCards[i].Surface.Visible = shownIndices.Contains(i / 2 * 2);
+                    visibleCards[i].Surface.Visible = shownIndices.Contains(i);
 
                 int y = gap;
                 foreach (var row in shownRows)
                 {
-                    visibleCards[row.First].Surface.Bounds = new Rectangle(scroll.X, y + scroll.Y, half, row.Height);
-                    if (row.First + 1 < visibleCards.Count)
+                    visibleCards[row.First].Surface.Bounds = new Rectangle(scroll.X, y + scroll.Y, visibleCards[row.First].FullWidth ? total : half, row.Height);
+                    if (row.Count == 2)
                         visibleCards[row.First + 1].Surface.Bounds = new Rectangle(half + gap + scroll.X, y + scroll.Y, half, row.Height);
                     y += row.Height + gap;
                 }
                 viewport.AutoScrollMinSize = performance ? Size.Empty : new Size(0, y);
+                // Leave native wheel and focus scrolling active while clipping the Home scrollbar.
+                Rectangle? clip = hudPage is HudPage.Home or HudPage.Recompiled
+                    ? new Rectangle(0, 0, total, viewport.Height) : null;
+                if (clip != hudViewportClip)
+                {
+                    var previousRegion = viewport.Region;
+                    viewport.Region = clip is { } bounds ? new Region(bounds) : null;
+                    hudViewportClip = clip;
+                    previousRegion?.Dispose();
+                }
                 hudPager!.Visible = pages.Count > 1;
                 if (hudPager.Visible)
                 {
@@ -685,16 +805,16 @@ namespace GHelper
             button.Text = string.IsNullOrWhiteSpace(value) ? caption : $"{caption} · {value}";
         }
 
-        private RButton CreateHudLink(string text, string name, HudGlyph icon = HudGlyph.None)
+        private RButton CreateHudLink(string text, string name, HudGlyph icon = HudGlyph.None) =>
+            ConfigureHudLink(new RButton(), text, name, icon);
+
+        private T ConfigureHudLink<T>(T button, string text, string name, HudGlyph icon) where T : RButton
         {
-            var button = new RButton
-            {
-                Text = text,
-                AccessibleName = name,
-                Dock = DockStyle.Fill,
-                Margin = new Padding(HudPixels(2)),
-                UseVisualStyleBackColor = false
-            };
+            button.Text = text;
+            button.AccessibleName = name;
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(HudPixels(2));
+            button.UseVisualStyleBackColor = false;
             StyleHudButton(button, icon, false, true);
             return button;
         }
