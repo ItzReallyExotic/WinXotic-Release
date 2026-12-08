@@ -9,8 +9,14 @@
 
 **[Public Windows x64 releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
+## Newest preview · v3.1.1-dev.12
+
+[Download the setup wizard, portable ZIP and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.12).
+
+This unsigned Windows x64 preview keeps the HUD hidden at sign-in, fixes library image disposal and resize handling, and adds local Diagnostics under Settings. It preserves existing library data and adds fallback for invalid saved emulator formats.
+
 <!-- winxotic-dev11-start -->
-## Newest preview · v3.1.1-dev.11
+## Previous preview · v3.1.1-dev.11
 
 [Download the Windows x64 setup wizard, portable ZIP, and corresponding source](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.11) · [Stable releases](https://github.com/ItzReallyExotic/WinXotic-Release/releases/latest)
 
