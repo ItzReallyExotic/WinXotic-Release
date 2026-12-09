@@ -7,9 +7,47 @@
 
 **Open your library, pick a game, and get straight into it.** WinXotic brings your Steam games, Windows executables, and emulator titles together in a fullscreen library built for handheld play. Browse rounded game covers, jump to your favorites or recent games, and let the selected game’s trailer take over the background when you pause.
 
-**[Download Build 20 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-dev.20)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
+**[Download WinXotic v3.1.1-rc.1 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-rc.1)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
-## WinXotic 3.1.0 at a glance
+This is the controller-navigation build installed on the primary ROG Ally X. The release provides an unsigned installer, a portable ZIP, and SHA-256 checksums for manual installation. Automatic installation through the updater requires a signed release.
+
+## What has changed since the first WinXotic build
+
+| Stage | Work delivered |
+| --- | --- |
+| Early WinXotic and Phase 2 | Renamed and packaged the Windows app as WinXotic, built the branded dashboard around the existing G-Helper controls, refined navigation and startup, and consolidated Ally power and performance settings. |
+| Cosmic and WinXotic 2 | Added the fullscreen library, launcher imports, editable metadata, local trailer playback with artwork fallback, dynamic themes, the console-style Home surface and in-window Back navigation. |
+| WinXotic 3.0 and 3.0.1 | Added Exotic Remote for authorized Moonlight/Sunshine streaming, recently played cover shelves, eased library scrolling, and one- or two-path ROM setup with emulator profiles. |
+| WinXotic 3.1 | Added Battery Intelligence, Lossless Scaling shortcut detection, official Chiaki-ng provisioning and supported PlayStation profiles, Exotic Sync with conflict preservation, community themes, and update controls. |
+| 3.1.1 development | Added Recomp discovery and artwork, guarded Quick Resume in Power, screen-off managed downloads, recoverable bulk ROM imports, diagnostics, delayed fullscreen presentation, independent local micro trailers, API-key-free YouTube discovery, persistent missing-media backfill, dependency repair, direct sidebar drag-and-drop and the main HUD Always on Top setting. Build 20 also corrected SteamGridDB logo filtering. |
+| 3.1.1-rc.1 | Keeps horizontal controller focus inside each row and prevents stick drift from adding a second direction. Preserves tile and platform-category focus across library refreshes. Standalone dialogs use the shared directional focus and repeat logic. |
+
+## Coding-agent handoff
+
+### Source, build, and distribution
+
+- The application is a Windows x64 .NET 10 WinForms project in `app/GHelper.csproj`. Start with `app/Program.cs` for startup, `app/AppConfig.cs` for settings and `Build-Exotic.ps1` for the native AMD ADLX bridge and app build.
+- The controller package was compiled with `dotnet publish app/GHelper.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=3.1.1-rc.1`. For a clean build including the native bridge, use `Build-Exotic.ps1 -AdlxSdkRoot <approved SDK checkout> -PublishOutput <staging directory>`. Use `scripts/Package-WinXotic.ps1` with Inno Setup 6 to produce the installer and ZIP.
+- GitHub's automatically generated tag source archives represent repository tag history. The attached Windows packages are the verified controller build. The RC controller source is a delta from Build 20, with local baseline `ff48250` and the previous HUD and artwork changes in `9f750c8` and `d5b8171`. The private repository carries the controller delta for maintainers.
+- Official signed distribution uses `.github/workflows/release.yml`, the protected production environment and Windows signing runner documented in [WINXOTIC-SIGNING.md](WINXOTIC-SIGNING.md). The RC upload used the manual-download path and retained the updater's publisher and checksum checks.
+
+### Where to work
+
+| Area | Start here |
+| --- | --- |
+| Controller input and focus | `app/Library/LibraryGamepad.cs`, `app/UI/ControllerNavigation.cs`, `app/UI/ScreenNavigation.cs`, `app/Settings.HudController.cs`, and `app/Library/LibraryDialog.cs`. Keep input normalization in the XInput reader and directional policy in the shared navigation service. |
+| Fullscreen library | `app/Library/CosmicLibraryForm.cs` and its partials. The game carousel, platform category rail, and regular grid use different layouts. Verify row boundaries, refresh during selection, page changes, and the focus returned from nested screens. |
+| Sidebar and HUD | `app/Settings.HudSidebar.cs` and `app/UI/HudSidebarButton.cs`. Verify navigation callbacks, persisted order, and drag cancellation when editing this area. |
+| Trailers, artwork and queue | `app/Library/LibraryMediaQueue.cs`, `TrailerDownload.cs`, `YouTubeTrailerSearch.cs`, `MediaDependencies.cs`, `LibraryTrailer.cs`, and `app/Settings.Cosmic.Media.cs`. Distinguish remote links, playable local files, and generated micro trailers. Preserve manual media assignments. |
+| ROMs, Recomp and save sync | See the [ROM import guide](docs/winxotic-rom-import.md), `app/Library/RecompiledGameDiscovery.cs`, `RecompArtwork.cs`, and `ExoticSaveSync.cs`. Use disposable fixtures for import recovery and save conflict tests. |
+
+### Data and verification
+
+- The existing catalog and state use `phase4_library_catalog` and `phase4_library_state` in `%APPDATA%\GHelper\config.json`. Managed tooling is under `%LOCALAPPDATA%\WinXotic\MediaTools`. The default local trailer cache is `%LOCALAPPDATA%\WinXotic\Trailers`. Preserve these on upgrade and use a separate configuration for destructive or synthetic test cases.
+- The RC passed targeted tests for stick deadzone, axis latching, repeat timing, directional row boundaries and confirm. Windows checks exercised 20 fullscreen enter/exit cycles, nested Back and focus restoration, all 14 HUD destinations, eight Performance categories, direct sidebar reordering and persistence, media validation and dependency fallback, and save conflict preservation.
+- Checks used Windows UI and synthetic controller input. Physical controller input across every interface, long-session resource behavior, missing media for every title, and a signed end-to-end update still need verification. See the existing [completion register](WINXOTIC-COMPLETION-REGISTER.md) and [Ally media verification](docs/Ally-Media-Verification.md) for the respective historical test scope.
+
+## Features at a glance
 
 | Area | What you can do |
 | --- | --- |
@@ -43,7 +81,7 @@ The Windows x64 installer uses the existing Inno Setup wizard with optional Chia
 Trusted unattended updates and rollback, full Adaptive TDP and per-game battery history, native PlayStation session actions and telemetry, automatic save discovery, and signed virtual displays remain incomplete. Actual performance and control availability vary by hardware. See the feature matrix and performance report for testing scope.
 ## Quick start
 
-1. Download and run **WinXotic-v3.1.0-Setup-x64.exe**. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
+1. Download and run **WinXotic-v3.1.1-rc.1-Setup-x64.exe** from the release linked above. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
 2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
 3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable or **Add ROM** for a single ROM or recursive ROM folder import. The [ROM import guide](docs/winxotic-rom-import.md) covers emulator setup, progress, cancellation, and recovery.
 4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
@@ -96,7 +134,7 @@ Run the **Windows x64 Setup** wizard to install or upgrade WinXotic. A portable 
 
 The release checks exercised horizontal and grid scrolling, two-path ROM import with an unrecognized emulator, non-Steam cover rendering and one-click launching, and repeated Down input through multiple rows. Physical controller input and individual emulator compatibility still require hardware or game-specific testing.
 
-See [v3.0.0](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.0.0) for Exotic Remote, Cosmic customization, the fullscreen library and media system, and the original live streaming measurements.
+See the [v3.0.0 release notes](RELEASE-v3.0.0.md) for Exotic Remote, Cosmic customization, the fullscreen library and media system, and the original live streaming measurements.
 
 
 </details>
