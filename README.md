@@ -7,9 +7,9 @@
 
 **Open your library, pick a game, and get straight into it.** WinXotic brings your Steam games, Windows executables, and emulator titles together in a fullscreen library built for handheld play. Browse rounded game covers, jump to your favorites or recent games, and let the selected game’s trailer take over the background when you pause.
 
-**[Download WinXotic v3.1.1-rc.1 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-rc.1)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
+**[Download WinXotic v3.1.1-rc.2 for Windows x64](https://github.com/ItzReallyExotic/WinXotic-Release/releases/tag/v3.1.1-rc.2)** · [Exotic Remote setup](EXOTIC-REMOTE.md)
 
-This is the controller-navigation build installed on the primary ROG Ally X. The release provides an unsigned installer, a portable ZIP, and SHA-256 checksums for manual installation. Automatic installation through the updater requires a signed release.
+This Release-mode build adds the optional Anti-Cheat Compatibility Mode to the controller-navigation fixes. The release provides an unsigned installer, a portable ZIP, and SHA-256 checksums for manual installation. Automatic installation through the updater requires a signed release.
 
 ## What has changed since the first WinXotic build
 
@@ -22,13 +22,23 @@ This is the controller-navigation build installed on the primary ROG Ally X. The
 | 3.1.1 development | Added Recomp discovery and artwork, guarded Quick Resume in Power, screen-off managed downloads, recoverable bulk ROM imports, diagnostics, delayed fullscreen presentation, independent local micro trailers, API-key-free YouTube discovery, persistent missing-media backfill, dependency repair, direct sidebar drag-and-drop and the main HUD Always on Top setting. Build 20 also corrected SteamGridDB logo filtering. |
 | 3.1.1-rc.1 | Keeps horizontal controller focus inside each row and prevents stick drift from adding a second direction. Preserves tile and platform-category focus across library refreshes. Standalone dialogs use the shared directional focus and repeat logic. |
 
+| 3.1.1-rc.2 | Adds an opt-in gate for the hardware overlay and FPS monitoring, Quick Resume game suspension, and the WinXotic-generated Lossless Scaling hotkey. Documents runtime checks for save transport, pause recovery, resource consumption, media and integration regressions. |
+
+## Stability and compatibility in 3.1.1-rc.2
+
+- Open **Settings → HUD and overlay → Anti-Cheat Compatibility Mode** to pause the hardware and FPS overlay, WinXotic Quick Resume suspension, and the synthetic Lossless Scaling shortcut. The main HUD stays available. This mode leaves game protections untouched. Protected gameplay on specific titles still requires verification.
+- A fresh disposable save revision reached the desktop and both ROG Ally X devices through an isolated Syncthing share. Pausing the scratch share preserved test files, and sync worked after resuming. Exotic Sync uses manual mapping and Syncthing transport. Automatic Ludusavi save discovery and full offline and reboot recovery are not verified features.
+- The 31-sample foreground HUD test measured **221.72 MiB working set** and **0.058% total-system CPU**. Tray-idle memory, long sessions, and the signed updater remain open verification work.
+
+Read the [real-world validation report](WINXOTIC_VALIDATION_REPORT.md) for findings, test scope, and the protected-game checklist.
+
 ## Coding-agent handoff
 
 ### Source, build, and distribution
 
 - The application is a Windows x64 .NET 10 WinForms project in `app/GHelper.csproj`. Start with `app/Program.cs` for startup, `app/AppConfig.cs` for settings and `Build-Exotic.ps1` for the native AMD ADLX bridge and app build.
-- The controller package was compiled with `dotnet publish app/GHelper.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=3.1.1-rc.1`. For a clean build including the native bridge, use `Build-Exotic.ps1 -AdlxSdkRoot <approved SDK checkout> -PublishOutput <staging directory>`. Use `scripts/Package-WinXotic.ps1` with Inno Setup 6 to produce the installer and ZIP.
-- GitHub's automatically generated tag source archives represent repository tag history. The attached Windows packages are the verified controller build. The RC controller source is a delta from Build 20, with local baseline `ff48250` and the previous HUD and artwork changes in `9f750c8` and `d5b8171`. The private repository carries the controller delta for maintainers.
+- The release package was compiled with `dotnet publish app/GHelper.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=3.1.1-rc.2`. For a clean build including the native bridge, use `Build-Exotic.ps1 -AdlxSdkRoot <approved SDK checkout> -PublishOutput <staging directory>`. Use `scripts/Package-WinXotic.ps1` with Inno Setup 6 to produce the installer and ZIP.
+- GitHub's automatically generated tag source archives represent repository tag history. The attached Windows packages contain the tested Release-mode candidate. The RC source is a delta from Build 20, with local baseline `ff48250` and the previous HUD and artwork changes in `9f750c8` and `d5b8171`. The private repository carries the RC source delta for maintainers.
 - Official signed distribution uses `.github/workflows/release.yml`, the protected production environment and Windows signing runner documented in [WINXOTIC-SIGNING.md](WINXOTIC-SIGNING.md). The RC upload used the manual-download path and retained the updater's publisher and checksum checks.
 
 ### Where to work
@@ -81,7 +91,7 @@ The Windows x64 installer uses the existing Inno Setup wizard with optional Chia
 Trusted unattended updates and rollback, full Adaptive TDP and per-game battery history, native PlayStation session actions and telemetry, automatic save discovery, and signed virtual displays remain incomplete. Actual performance and control availability vary by hardware. See the feature matrix and performance report for testing scope.
 ## Quick start
 
-1. Download and run **WinXotic-v3.1.1-rc.1-Setup-x64.exe** from the release linked above. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
+1. Download and run **WinXotic-v3.1.1-rc.2-Setup-x64.exe** from the release linked above. For portable use, download and extract the Windows x64 ZIP into a permanent folder.
 2. Open **WinXotic** from the Start menu, or run **WinXotic.exe** in the extracted portable folder. The Windows x64 runtime is included.
 3. Open **Home & Game Library → Open fullscreen library**. Choose **Add game** for a Windows executable or **Add ROM** for a single ROM or recursive ROM folder import. The [ROM import guide](docs/winxotic-rom-import.md) covers emulator setup, progress, cancellation, and recovery.
 4. Select a game to see its artwork. If a trailer is cached, it can start after you pause on the game. Choose **Play** to launch, or **Game details** for its information and media controls.
